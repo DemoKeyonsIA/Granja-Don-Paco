@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Truck, Check, ChevronRight, QrCode, X, History, PackageCheck } from 'lucide-react';
+import { Truck, Check, ChevronRight, QrCode, X, History, PackageCheck, RotateCcw } from 'lucide-react';
 import { User } from '../types';
 import { OPCIONES_DIFERENCIA_RECEPCION } from '../lib/opcionesRecepcion';
 import { sessionHeaders } from '../lib/session';
@@ -53,6 +53,41 @@ type RecepcionesMovilResponse = {
   siguienteOffset: number;
 };
 
+type OrdenCargaRuta = {
+  id: string;
+  consecutivo: string;
+  estado: string;
+  rutaNombre: string;
+  camionNombre: string;
+  vendedorNombre: string | null;
+  totalKg: number | null;
+  totalCartones: number;
+  detalle: Array<{
+    id: string;
+    codigoUnico: string | null;
+    producto: string;
+    pesoNeto: number;
+    lote: string | null;
+  }>;
+};
+
+type RetornoPendiente = {
+  id: string;
+  producto: string;
+  cartones: number;
+  unidad: string;
+  cantidadAceptada: number;
+  cantidadPendiente: number;
+  estado: string;
+  tipo?: string | null;
+  responsable?: string | null;
+  fecha?: string | null;
+  guiaFecha?: string | null;
+  guiaConsecutivo?: string | null;
+  camionNombre?: string | null;
+  rutaNombre?: string | null;
+};
+
 function fusionarHistorial(previas: Carga[], nuevas: Carga[]): Carga[] {
   const porCarga = new Map(previas.map(carga => [carga.cargaId, carga]));
   nuevas.forEach(carga => {
@@ -90,7 +125,73 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   const [hayMasHistorial, setHayMasHistorial] = useState(false);
   const [siguienteOffsetHistorial, setSiguienteOffsetHistorial] = useState(0);
   const [cargandoMasHistorial, setCargandoMasHistorial] = useState(false);
+  const [vistaTrabajo, setVistaTrabajo] = useState<'rutas' | 'cargas' | 'retornos'>('rutas');
+  const [ordenesCarga, setOrdenesCarga] = useState<OrdenCargaRuta[]>([]);
+  const [cargandoOrdenes, setCargandoOrdenes] = useState(true);
+  const [errorOrdenes, setErrorOrdenes] = useState('');
+  const [confirmacionesCarga, setConfirmacionesCarga] = useState<Record<string, boolean>>({});
+  const [confirmandoCargaId, setConfirmandoCargaId] = useState<string | null>(null);
+  const [retornosPendientes, setRetornosPendientes] = useState<RetornoPendiente[]>([]);
+  const [cargandoRetornos, setCargandoRetornos] = useState(true);
+  const [errorRetornos, setErrorRetornos] = useState('');
+  const [cantidadRetorno, setCantidadRetorno] = useState<Record<string, string>>({});
+  const [procesandoRetorno, setProcesandoRetorno] = useState<string | null>(null);
   const scanRef = useRef<HTMLInputElement | null>(null);
+
+  const cargarRetornos = useCallback(async () => {
+    setCargandoRetornos(true);
+    setErrorRetornos('');
+    try {
+      const response = await fetch('/api/logistica/retornos/pendientes', { headers: sessionHeaders(currentUser.id) });
+      if (!response.ok) throw new Error('No se pudieron cargar las devoluciones de ruta. Inténtalo de nuevo.');
+      const data = await response.json();
+      if (!Array.isArray(data)) throw new Error('La respuesta de devoluciones está incompleta.');
+      setRetornosPendientes(data);
+    } catch (error) {
+      setErrorRetornos(error instanceof Error ? error.message : 'No se pudieron cargar las devoluciones de ruta.');
+    } finally {
+      setCargandoRetornos(false);
+    }
+  }, [currentUser.id]);
+
+  const cargarOrdenesCarga = useCallback(async () => {
+    setCargandoOrdenes(true);
+    setErrorOrdenes('');
+    try {
+      const response = await fetch('/api/logistica/guias', { headers: sessionHeaders(currentUser.id) });
+      const data = await response.json().catch(() => []);
+      if (!response.ok) throw new Error(data?.error || 'No se pudieron cargar las rutas pendientes.');
+      if (!Array.isArray(data)) throw new Error('La lista de rutas recibida no es válida.');
+      setOrdenesCarga(data.filter((guia: OrdenCargaRuta) => guia.estado === 'PendienteCarga'));
+    } catch (error) {
+      setErrorOrdenes(error instanceof Error ? error.message : 'No se pudieron cargar las rutas pendientes.');
+    } finally {
+      setCargandoOrdenes(false);
+    }
+  }, [currentUser.id]);
+
+  const confirmarCargaRuta = async (orden: OrdenCargaRuta) => {
+    if (confirmandoCargaId || !confirmacionesCarga[orden.id]) return;
+    setConfirmandoCargaId(orden.id);
+    try {
+      const response = await fetch(`/api/logistica/guias/${encodeURIComponent(orden.id)}/confirmar-carga`, {
+        method: 'POST',
+        headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({ confirmacionFisica: true }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'No se pudo confirmar la carga del camión.');
+      setOrdenesCarga(prev => prev.filter(item => item.id !== orden.id));
+      setConfirmacionesCarga(prev => ({ ...prev, [orden.id]: false }));
+      toast.success(data.message || 'Carga confirmada. El vendedor ya puede recibir el camión.');
+      void cargarOrdenesCarga();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo confirmar la carga del camión.');
+      void cargarOrdenesCarga();
+    } finally {
+      setConfirmandoCargaId(null);
+    }
+  };
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -134,6 +235,8 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   };
 
   useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => { void cargarRetornos(); }, [cargarRetornos]);
+  useEffect(() => { void cargarOrdenesCarga(); }, [cargarOrdenesCarga]);
 
   const nombreGranja = (carga: Pick<Carga, 'nombreGranja'>) => carga.nombreGranja || 'Granja';
 
@@ -157,20 +260,6 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   const huevosEnUnidadHistorica = (carga: Carga | null) => carga?.items.filter(item =>
     !item.recibida && /huevo/i.test(item.producto) && item.unidad !== 'kg'
   ) || [];
-
-  if (errorCarga && !cargando) {
-    return (
-      <div className="bodega-movil mx-auto max-w-md px-4 py-12 text-center" role="alert">
-        <div className="rounded-2xl p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-danger)' }}>
-          <h2 className="text-xl font-extrabold" style={{ color: 'var(--text-primary)' }}>No se cargaron las recepciones</h2>
-          <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{errorCarga}</p>
-          <button onClick={() => void cargar()} className="mt-5 min-h-12 w-full rounded-xl px-4 text-base font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
-            Intentar de nuevo
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   const recibirCarga = async () => {
     if (!selCarga || enviando) return;
@@ -245,6 +334,51 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
       toast.error(resumen);
     } finally {
       setEnviando(false);
+    }
+  };
+
+  const resolverRetorno = async (retorno: RetornoPendiente, accion: 'aceptar' | 'recontar') => {
+    if (procesandoRetorno) return;
+    const pendiente = Number(retorno.cantidadPendiente) || 0;
+    const cantidad = Number(cantidadRetorno[retorno.id] ?? String(pendiente));
+    if (accion === 'aceptar' && (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > pendiente)) {
+      toast.error(`Ingresa una cantidad entre 0 y ${mostrarCantidad(pendiente, retorno.unidad || 'kg')}.`);
+      return;
+    }
+    setProcesandoRetorno(retorno.id);
+    try {
+      const aceptadoPrevio = Number(retorno.cantidadAceptada) || 0;
+      const cantidadAceptada = accion === 'aceptar'
+        ? Math.min(Number(retorno.cartones), aceptadoPrevio + cantidad)
+        : aceptadoPrevio;
+      const response = await fetch('/api/logistica/bodega/retorno/aceptar', {
+        method: 'POST',
+        headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({
+          retornoId: retorno.id,
+          cantidadAceptada,
+          rechazado: accion === 'recontar',
+          responsable: currentUser.name || currentUser.id,
+          ...(accion === 'aceptar' ? { condicion: 'bueno' } : {}),
+        }),
+      });
+      const resultado = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(resultado.error || 'No se pudo registrar la recepción de la devolución.');
+      setCantidadRetorno(prev => {
+        const siguiente = { ...prev };
+        delete siguiente[retorno.id];
+        return siguiente;
+      });
+      toast.success(accion === 'aceptar'
+        ? cantidadAceptada >= Number(retorno.cartones)
+          ? 'Devolución recibida y agregada al inventario.'
+          : `Recibidos ${mostrarCantidad(cantidad, retorno.unidad || 'kg')}. El resto sigue pendiente.`
+        : 'Marcada como no conforme. No se agregó al inventario.');
+      await cargarRetornos();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Error al procesar la devolución.');
+    } finally {
+      setProcesandoRetorno(null);
     }
   };
 
@@ -626,11 +760,143 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
     </div>;
   };
 
-  // La única tarea del rol abre directamente la lista de recepciones.
+  const renderRetornos = () => {
+    if (cargandoRetornos) return <BloqueCarga className="py-16" />;
+    if (errorRetornos) return (
+      <div role="alert" className="rounded-2xl p-5 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-danger)' }}>
+        <p className="font-bold" style={{ color: 'var(--text-primary)' }}>No se cargaron las devoluciones</p>
+        <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{errorRetornos}</p>
+        <button type="button" onClick={() => void cargarRetornos()} className="mt-4 min-h-12 w-full rounded-xl px-4 font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>Intentar de nuevo</button>
+      </div>
+    );
+    if (!retornosPendientes.length) return (
+      <div className="rounded-2xl px-5 py-10 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <Check className="mx-auto mb-3 h-8 w-8" style={{ color: 'var(--status-success)' }} />
+        <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>No hay devoluciones pendientes</p>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>Las devoluciones de las rutas aparecerán aquí para su conteo.</p>
+      </div>
+    );
+    return <div className="space-y-3">{retornosPendientes.map(retorno => {
+      const unidad = retorno.unidad || 'kg';
+      const pendiente = Math.max(0, Number(retorno.cantidadPendiente) || 0);
+      const aceptado = Number(retorno.cantidadAceptada) || 0;
+      const valor = cantidadRetorno[retorno.id] ?? String(pendiente);
+      const cantidad = Number(valor);
+      const invalida = !Number.isFinite(cantidad) || cantidad <= 0 || cantidad > pendiente;
+      const fecha = fechaHora(retorno.fecha || retorno.guiaFecha || '');
+      const tipoRetorno = retorno.tipo === 'sobrante' ? 'Sobrante de ruta'
+        : retorno.tipo === 'completo' ? 'Devolución completa'
+          : retorno.tipo === 'parcial' ? 'Devolución parcial' : 'Devolución de ruta';
+      return <article key={retorno.id} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><RotateCcw className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} /></div>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{retorno.producto}</h3>
+            <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{tipoRetorno}</p>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{retorno.rutaNombre || 'Ruta'}{retorno.camionNombre ? ` · ${retorno.camionNombre}` : ''}</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{retorno.guiaConsecutivo ? `Guía ${retorno.guiaConsecutivo} · ` : ''}{fecha.fecha}{retorno.responsable ? ` · ${retorno.responsable}` : ''}</p>
+          </div>
+          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: retorno.estado === 'RechazadoBodega' ? 'var(--status-warning-soft)' : 'var(--status-info-soft)', color: 'var(--text-primary)' }}>{retorno.estado === 'RechazadoBodega' ? 'Recontar' : 'Pendiente'}</span>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+          <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Ya recibido</p><p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(aceptado, unidad)}</p></div>
+          <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Falta contar</p><p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(pendiente, unidad)}</p></div>
+        </div>
+        <label htmlFor={`retorno-${retorno.id}`} className="mb-1 mt-4 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Cantidad que llegó ({unidad})</label>
+        <input id={`retorno-${retorno.id}`} type="number" inputMode={unidad === 'kg' ? 'decimal' : 'numeric'} min="0" max={pendiente} step={unidad === 'kg' ? '0.01' : '1'} value={valor}
+          onChange={event => setCantidadRetorno(prev => ({ ...prev, [retorno.id]: event.target.value }))}
+          className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
+        {invalida && <p className="mt-1 text-xs" style={{ color: 'var(--status-danger)' }}>Ingresa una cantidad mayor que 0 y no mayor a {mostrarCantidad(pendiente, unidad)}.</p>}
+        <button type="button" disabled={Boolean(procesandoRetorno) || invalida} onClick={() => void resolverRetorno(retorno, 'aceptar')}
+          className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+          {procesandoRetorno === retorno.id ? <SpinnerConTexto>Guardando…</SpinnerConTexto> : 'Confirmar lo recibido'}
+        </button>
+        <button type="button" disabled={Boolean(procesandoRetorno)} onClick={() => void resolverRetorno(retorno, 'recontar')}
+          className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-bold disabled:opacity-50" style={{ background: 'transparent', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }}>
+          Marcar como no conforme
+        </button>
+      </article>;
+    })}</div>;
+  };
+
+  const renderOrdenesRuta = () => {
+    if (cargandoOrdenes) return <BloqueCarga className="py-16" />;
+    if (errorOrdenes) return (
+      <div role="alert" className="rounded-2xl p-5 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-danger)' }}>
+        <p className="font-bold" style={{ color: 'var(--text-primary)' }}>No se cargaron las rutas</p>
+        <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{errorOrdenes}</p>
+        <button type="button" onClick={() => void cargarOrdenesCarga()} className="mt-4 min-h-12 w-full rounded-xl px-4 font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>Intentar de nuevo</button>
+      </div>
+    );
+    if (!ordenesCarga.length) return (
+      <div className="rounded-2xl px-5 py-10 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <PackageCheck className="mx-auto mb-3 h-8 w-8" style={{ color: 'var(--status-success)' }} />
+        <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>No hay rutas por cargar</p>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>Cuando Administración asigne una ruta, aparecerá aquí.</p>
+        <button type="button" onClick={() => void cargarOrdenesCarga()} className="mt-4 min-h-11 rounded-xl px-4 text-sm font-bold" style={{ background: 'var(--bg-muted)', color: 'var(--text-primary)' }}>Actualizar</button>
+      </div>
+    );
+    return <div className="space-y-3">{ordenesCarga.map(orden => {
+      const total = Number(orden.totalKg ?? orden.totalCartones ?? orden.detalle.reduce((s, item) => s + Number(item.pesoNeto || 0), 0));
+      return <article key={orden.id} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><Truck className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} /></div>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-extrabold" style={{ color: 'var(--text-primary)' }}>{orden.rutaNombre || 'Ruta asignada'}</p>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{orden.camionNombre}</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{orden.consecutivo}{orden.vendedorNombre ? ` · ${orden.vendedorNombre}` : ''}</p>
+          </div>
+          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Por cargar</span>
+        </div>
+        <div className="mt-4 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Productos y cantidades</p>
+          <div className="mt-2 space-y-2">
+            {orden.detalle.map(item => <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
+              <span className="min-w-0" style={{ color: 'var(--text-primary)' }}>{item.producto}</span>
+              <strong className="shrink-0 tabular-nums" style={{ color: 'var(--text-primary)' }}>{Number(item.pesoNeto || 0).toFixed(2)} kg</strong>
+            </div>)}
+          </div>
+          <div className="mt-3 border-t pt-3 flex items-center justify-between" style={{ borderColor: 'var(--border-default)' }}>
+            <strong style={{ color: 'var(--text-primary)' }}>Total para cargar</strong>
+            <strong className="text-lg tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)} kg</strong>
+          </div>
+        </div>
+        <label className="mt-4 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl p-3 text-sm font-semibold" style={{ background: 'var(--bg-elevated, var(--bg-muted))', color: 'var(--text-primary)' }}>
+          <input type="checkbox" checked={Boolean(confirmacionesCarga[orden.id])} onChange={event => setConfirmacionesCarga(prev => ({ ...prev, [orden.id]: event.target.checked }))} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand-primary)]" />
+          <span>Confirmo que cargué estos productos y kilos en el camión.</span>
+        </label>
+        <button type="button" disabled={confirmandoCargaId !== null || !confirmacionesCarga[orden.id]} onClick={() => void confirmarCargaRuta(orden)}
+          className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+          {confirmandoCargaId === orden.id ? <SpinnerConTexto>Guardando…</SpinnerConTexto> : 'Confirmar carga del camión'}
+        </button>
+      </article>;
+    })}</div>;
+  };
+
+  // Bodega prepara rutas, recibe cargas de granja y confirma devoluciones físicas.
   return (
       <div className="bodega-movil max-w-md mx-auto px-4 pb-8 animate-in fade-in">
-        <h2 className="text-xl font-extrabold mb-1" style={{ color: 'var(--text-primary)' }}>Recepciones</h2>
-        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>Confirma lo que llegó y consulta lo recibido.</p>
+        <h2 className="text-xl font-extrabold mb-1" style={{ color: 'var(--text-primary)' }}>Bodega</h2>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>Carga los camiones asignados y confirma las recepciones y devoluciones.</p>
+
+        <div className="grid grid-cols-3 p-1 rounded-xl mb-4" role="group" aria-label="Trabajo de bodega" style={{ background: 'var(--bg-muted)' }}>
+          <button type="button" aria-pressed={vistaTrabajo === 'rutas'} onClick={() => setVistaTrabajo('rutas')} className="min-h-11 rounded-lg px-2 text-sm font-bold"
+            style={{ background: vistaTrabajo === 'rutas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>Rutas <span className="tabular-nums">{ordenesCarga.length}</span></button>
+          <button type="button" aria-pressed={vistaTrabajo === 'cargas'} onClick={() => setVistaTrabajo('cargas')} className="min-h-11 rounded-lg px-2 text-sm font-bold"
+            style={{ background: vistaTrabajo === 'cargas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>Cargas de granja</button>
+          <button type="button" aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="min-h-11 rounded-lg px-2 text-sm font-bold"
+            style={{ background: vistaTrabajo === 'retornos' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>Devoluciones <span className="tabular-nums">{retornosPendientes.length}</span></button>
+        </div>
+
+        {vistaTrabajo === 'rutas' ? renderOrdenesRuta() : vistaTrabajo === 'retornos' ? renderRetornos() : errorCarga && !cargando ? (
+          <div role="alert" className="rounded-2xl p-5 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-danger)' }}>
+            <h2 className="text-lg font-extrabold" style={{ color: 'var(--text-primary)' }}>No se cargaron las recepciones</h2>
+            <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{errorCarga}</p>
+            <button onClick={() => void cargar()} className="mt-4 min-h-12 w-full rounded-xl px-4 text-base font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+              Intentar de nuevo
+            </button>
+          </div>
+        ) : <>
 
         <div className="grid grid-cols-2 p-1 rounded-xl mb-4" role="group" aria-label="Filtrar recepciones" style={{ background: 'var(--bg-muted)' }}>
           <button type="button" aria-pressed={vistaRecepciones === 'pendientes'} onClick={() => setVistaRecepciones('pendientes')} className="min-h-11 rounded-lg px-3 text-sm font-bold"
@@ -646,6 +912,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
         {cargando ? (
           <BloqueCarga className="py-16" />
         ) : renderCargasList()}
+        </>}
       </div>
     );
 }

@@ -38,7 +38,10 @@ export function registrarRutaDetalleGuia(app: any, db: any, helpers: GuiaDetalle
       if (!guia) return res.status(404).json({ error: 'Guía no encontrada' });
       const roles = rolesParaUsuario(req.usuario?.role, req.usuario?.roles);
       const esComercial = roles.includes('Comercial');
-      if (esComercial || !roles.includes('Admin')) {
+      const esBodeguero = roles.includes('Bodeguero');
+      if (esBodeguero) {
+        if (guia.estado !== 'PendienteCarga') return res.status(403).json({ error: 'Bodega solo puede revisar órdenes pendientes de carga.' });
+      } else if (esComercial || !roles.includes('Admin')) {
         const camion = guia.camionId ? await db.query.camiones.findFirst({ where: eq(schema.camiones.id, guia.camionId) }) : null;
         const asignada = String(guia.vendedorId || '') === String(req.usuario?.id || '')
           || [camion?.camioneroId, camion?.vendedor_id].some(id => String(id || '') === String(req.usuario?.id || ''));
@@ -189,12 +192,17 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
 
   app.get('/api/logistica/guias', requirePermission(['ventas', 'inventario_bodega'], 'view'), async (_req: any, res: any) => {
     try {
-      const roles = [_req.usuario?.role, ...(_req.usuario?.roles || [])].filter(Boolean);
+      const roles = rolesParaUsuario(_req.usuario?.role, _req.usuario?.roles);
       let guiasVisibles: any[];
       let camionesData: any[];
       if (roles.includes('Admin')) {
         [guiasVisibles, camionesData] = await Promise.all([
           db.query.guias_despacho.findMany({ orderBy: schema.guias_despacho.fecha }),
+          db.query.camiones.findMany(),
+        ]);
+      } else if (roles.includes('Bodeguero')) {
+        [guiasVisibles, camionesData] = await Promise.all([
+          db.query.guias_despacho.findMany({ where: eq(schema.guias_despacho.estado, 'PendienteCarga'), orderBy: schema.guias_despacho.fecha }),
           db.query.camiones.findMany(),
         ]);
       } else {
@@ -225,10 +233,16 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
         ...ventasKg.map((v: any) => ({ ...v, cartones: Number(v.cantidadKg), unidad: 'kg' })),
       ];
       const detallesPorGuia = agruparPor(detalles as any[], (d: any) => d.guiaId);
+      const etiquetasPorId = new Map((etiquetasData as any[]).map((e: any) => [String(e.id), e]));
       const etiquetasPorGuia = agruparPor((etiquetasData as any[]).filter((e: any) => e.estado === 'Entregada'), (e: any) => e.guiaDespachoId);
       const facturasPorGuia = agruparPor(facturasData as any[], (f: any) => f.guiaId);
       const ventasPorGuia = agruparPor(ventasRutaData as any[], (v: any) => v.guiaId);
       const detallesPorFactura = agruparPor(detallesFacturaData as any[], (d: any) => d.facturaId);
+      const vendedoresIds = [...new Set(guiasVisibles.map((g: any) => String(g.vendedorId || '')).filter(Boolean))];
+      const vendedoresData = vendedoresIds.length
+        ? await db.query.users.findMany({ where: inArray(schema.users.id, vendedoresIds) })
+        : [];
+      const vendedoresPorId = new Map(vendedoresData.map((v: any) => [String(v.id), v]));
       const resumen = guiasVisibles.map((g: any) => {
         const camion = camionesData.find((c: any) => c.id === g.camionId) || null;
         const detallesGuia = detallesPorGuia.get(g.id) || [];
@@ -246,8 +260,20 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
           estadoLogico: estadoLogicoGuia(g),
           camionNombre: camion?.nombre || g.camionId || null,
           rutaNombre: rutasData.find((r: any) => r.id === g.rutaId)?.nombre || g.rutaNombre || camion?.ruta_defecto || (camion?.nombre ? `Ruta de ${camion.nombre}` : 'Ruta sin asignar'),
+          vendedorNombre: vendedoresPorId.get(String(g.vendedorId || ''))?.name || null,
           placa: camion?.placa || null,
           totalEtiquetas: detallesGuia.length,
+          detalle: detallesGuia.map((detalle: any) => {
+            const etiqueta = detalle.etiquetaId ? etiquetasPorId.get(String(detalle.etiquetaId)) : null;
+            return {
+              ...detalle,
+              codigoUnico: etiqueta?.codigoUnico || null,
+              producto: detalle.producto || etiqueta?.producto || 'Producto',
+              pesoNeto: etiqueta?.pesoNeto ?? detalle.cantidadKg ?? detalle.cartones,
+              lote: etiqueta?.lote || null,
+              estadoEtiqueta: etiqueta?.estado || null,
+            };
+          }),
           totalVendido: vendido,
           totalVendidoKg: vendido,
           avance: g.totalCartones > 0 ? Math.round((vendido / g.totalCartones) * 100) : 0,
@@ -271,7 +297,7 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
       ).map((c: any) => String(c.id));
       const abiertas = await db.query.guias_despacho.findMany({ where: notInArray(schema.guias_despacho.estado, ['Cerrada', 'Anulada']) });
       const activas = administrador ? abiertas : abiertas.filter((guia: any) =>
-        (camionesAsignados || []).includes(String(guia.camionId || ''))
+        (['Cargada', 'EnRuta'].includes(String(guia.estado || '')) && (camionesAsignados || []).includes(String(guia.camionId || '')))
         || (esComercial && String(guia.vendedorId || '') === String(req.usuario?.id || ''))
       );
       if (activas.length === 0) return res.json([]);
@@ -296,6 +322,128 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
   });
 
   registrarRutaDetalleGuia(app, db, { estadoLogicoGuia, leerColchonExtra, round2, requirePermission });
+
+  // Bodega confirma la carga física preparada por Administración. La guía y
+  // el inventario del camión solo pasan a custodia después de este paso.
+  app.post('/api/logistica/guias/:id/confirmar-carga', requirePermission('inventario_bodega', 'create'), async (req: any, res: any) => {
+    try {
+      if (req.body?.confirmacionFisica !== true) return res.status(400).json({ error: 'Confirme que los productos y cantidades fueron cargados físicamente.' });
+      const usuarioId = String(req.usuario?.id || '');
+      const responsable = String(req.usuario?.name || 'Bodeguero');
+      const ahora = new Date().toISOString();
+      const resultado = await db.transaction(async (tx: any) => {
+        const guia = await tx.query.guias_despacho.findFirst({ where: eq(schema.guias_despacho.id, String(req.params.id)) });
+        if (!guia) throw Object.assign(new Error('No se encontró la orden de carga.'), { statusCode: 404 });
+        if (guia.estado !== 'PendienteCarga') throw Object.assign(new Error(`La orden ya no está pendiente (estado: ${guia.estado}). Actualice la pantalla.`), { statusCode: 409 });
+        const tomada = await tx.update(schema.guias_despacho).set({ estado: 'Cargando' })
+          .where(and(eq(schema.guias_despacho.id, guia.id), eq(schema.guias_despacho.estado, 'PendienteCarga')))
+          .returning({ id: schema.guias_despacho.id });
+        if (!tomada.length) throw Object.assign(new Error('Otro usuario ya está procesando esta carga. Actualice la pantalla.'), { statusCode: 409 });
+        const camion = guia.camionId ? await tx.query.camiones.findFirst({ where: eq(schema.camiones.id, guia.camionId) }) : null;
+        if (!camion) throw Object.assign(new Error('La orden no tiene un camión válido.'), { statusCode: 409 });
+        const detalles = await tx.query.guias_despacho_detalle.findMany({ where: eq(schema.guias_despacho_detalle.guiaId, guia.id) });
+        if (!detalles.length) throw Object.assign(new Error('La orden no tiene productos por cargar.'), { statusCode: 409 });
+        const etiquetas = await tx.query.etiquetas.findMany({ where: inArray(schema.etiquetas.id, detalles.map((d: any) => String(d.etiquetaId || '')).filter(Boolean)) });
+        const etiquetasPorId = new Map(etiquetas.map((e: any) => [String(e.id), e]));
+        const cargas = detalles.map((detalle: any) => {
+          const etiqueta = etiquetasPorId.get(String(detalle.etiquetaId || ''));
+          const kg = Number(etiqueta?.pesoNeto ?? detalle.cantidadKg ?? detalle.cartones);
+          if (!etiqueta || etiqueta.guiaDespachoId !== guia.id || etiqueta.estado !== 'ReservadaCarga' || !Number.isFinite(kg) || kg <= 0) {
+            throw Object.assign(new Error('Una etiqueta cambió o ya no está reservada para esta orden. Solicite revisión de Administración.'), { statusCode: 409 });
+          }
+          return { detalle, etiqueta, kg };
+        });
+        const totalKg = cargas.reduce((sum: number, item: any) => sum + item.kg, 0);
+        if (Number(camion.capacidad_cartones || 0) > 0 && totalKg > Number(camion.capacidad_cartones) + 0.0001) {
+          throw Object.assign(new Error('La carga supera la capacidad del camión.'), { statusCode: 409 });
+        }
+
+        const stockBodega = new Map<string, any[]>();
+        for (const item of cargas) {
+          if (!stockBodega.has(item.etiqueta.producto)) {
+            const filas = await tx.query.inventario.findMany({ where: and(
+              eq(schema.inventario.producto, item.etiqueta.producto),
+              eq(schema.inventario.ubicacion, 'Bodega Central'),
+              eq(schema.inventario.unidad, 'kg'),
+            ) });
+            stockBodega.set(item.etiqueta.producto, filas.sort((a: any, b: any) =>
+              String(a.fecha_caducidad || '9999').localeCompare(String(b.fecha_caducidad || '9999'))));
+          }
+        }
+        const kgPorProducto = new Map<string, number>();
+        cargas.forEach((item: any) => kgPorProducto.set(item.etiqueta.producto, (kgPorProducto.get(item.etiqueta.producto) || 0) + item.kg));
+        for (const [producto, requerido] of kgPorProducto) {
+          const disponible = (stockBodega.get(producto) || []).reduce((sum: number, fila: any) => sum + Number(fila.cantidad || 0), 0);
+          if (disponible + 0.0001 < requerido) throw Object.assign(new Error(`Stock insuficiente en Bodega Central para ${producto}. Disponible: ${disponible.toFixed(2)} kg; requerido: ${requerido.toFixed(2)} kg.`), { statusCode: 409 });
+        }
+
+        for (const item of cargas) {
+          let restante = item.kg;
+          const lotes = stockBodega.get(item.etiqueta.producto) || [];
+          // Prioriza el lote de la etiqueta; si el inventario agregado no
+          // conserva lote, continúa en FEFO entre los saldos disponibles.
+          const ordenados = [...lotes].sort((a: any, b: any) =>
+            Number(b.lote === item.etiqueta.lote) - Number(a.lote === item.etiqueta.lote)
+            || String(a.fecha_caducidad || '9999').localeCompare(String(b.fecha_caducidad || '9999')));
+          for (const fila of ordenados) {
+            const saldo = Number(fila.cantidad || 0);
+            if (saldo <= 0 || restante <= 0.0001) continue;
+            const tomar = Math.min(saldo, restante);
+            const actualizado = await tx.update(schema.inventario)
+              .set({ cantidad: saldo - tomar, ultima_actualizacion: ahora })
+              .where(and(eq(schema.inventario.id, fila.id), eq(schema.inventario.cantidad, fila.cantidad)))
+              .returning({ id: schema.inventario.id });
+            if (!actualizado.length) throw Object.assign(new Error('El stock cambió mientras se cargaba el camión. Actualice la pantalla.'), { statusCode: 409 });
+            fila.cantidad = saldo - tomar;
+            restante -= tomar;
+          }
+          if (restante > 0.0001) throw Object.assign(new Error(`No se pudo descontar el saldo completo de ${item.etiqueta.producto}.`), { statusCode: 409 });
+
+          const camionStock = await tx.query.inventario.findFirst({ where: and(
+            eq(schema.inventario.producto, item.etiqueta.producto),
+            eq(schema.inventario.ubicacion, camion.nombre),
+            eq(schema.inventario.unidad, 'kg'),
+          ) });
+          if (camionStock) {
+            await tx.update(schema.inventario).set({ cantidad: Number(camionStock.cantidad) + item.kg, ultima_actualizacion: ahora }).where(eq(schema.inventario.id, camionStock.id));
+          } else {
+            await tx.insert(schema.inventario).values({
+              id: crypto.randomUUID(), producto: item.etiqueta.producto, cantidad: item.kg,
+              unidad: 'kg', ubicacion: camion.nombre, lote: item.etiqueta.lote || null, ultima_actualizacion: ahora,
+            });
+          }
+          await tx.update(schema.etiquetas).set({
+            estado: 'Cargada', ubicacionActual: camion.nombre, guiaDespachoId: guia.id, saldoKg: item.kg,
+          }).where(eq(schema.etiquetas.id, item.etiqueta.id));
+          await tx.update(schema.guias_despacho_detalle).set({ estadoSalida: 'checked' }).where(eq(schema.guias_despacho_detalle.id, item.detalle.id));
+          await tx.insert(schema.movimientosInventario).values({
+            id: crypto.randomUUID(), producto: item.etiqueta.producto, cantidad: item.kg, unidad: 'kg',
+            tipo: 'Carga Camión', origen: 'Bodega Central', destino: camion.nombre,
+            fecha: ahora, referencia_id: guia.id, registradoPor: usuarioId, lote: item.etiqueta.lote || null,
+          });
+          await tx.insert(schema.traza_etiqueta).values({
+            id: crypto.randomUUID(), etiquetaId: item.etiqueta.id, tipoEvento: 'Cargada',
+            ubicacion: camion.nombre, documentoRef: guia.id, usuarioId, fecha: ahora,
+            observaciones: `Carga física confirmada por ${responsable}.`,
+          });
+        }
+
+        await tx.update(schema.guias_despacho).set({
+          estado: 'Cargada', horaCarga: ahora.slice(11, 19), responsableCarga: responsable,
+        }).where(eq(schema.guias_despacho.id, guia.id));
+        await tx.insert(schema.auditoria).values({
+          id: crypto.randomUUID(), usuarioId, accion: 'ConfirmarCargaCamion', modulo: 'Despacho',
+          referenciaId: guia.id, valoresAntes: JSON.stringify({ estado: guia.estado }),
+          valoresDespues: JSON.stringify({ estado: 'Cargada', camion: camion.nombre, totalKg, etiquetas: cargas.map((c: any) => c.etiqueta.codigoUnico) }),
+          motivo: `Bodega confirmó la carga física de ${totalKg.toFixed(2)} kg para ${guia.consecutivo}.`, fecha: ahora,
+        });
+        return { guiaId: guia.id, consecutivo: guia.consecutivo, totalKg, camion: camion.nombre };
+      });
+      return res.json({ success: true, ...resultado, message: 'Carga confirmada. El vendedor ya puede revisar y recibir el camión.' });
+    } catch (error: any) {
+      return res.status(error?.statusCode || 500).json({ error: error?.message || 'No se pudo confirmar la carga.' });
+    }
+  });
 
   app.post('/api/logistica/guias/:id/marcar-en-ruta', requirePermission('carga', 'approve'), async (req: any, res: any) => {
     try {

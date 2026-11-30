@@ -14,10 +14,10 @@ export type CreacionGuiaDependencies = {
 };
 
 /** Registra la creación transaccional de guías y recibe sus efectos laterales por inyección. */
-export function registrarCreacionGuia({ app, db, nextGuiaDespachoConsecutivo, registrarPesoPunto, recordEvent, httpError, ApiError, requirePermission }: CreacionGuiaDependencies) {
+export function registrarCreacionGuia({ app, db, nextGuiaDespachoConsecutivo, recordEvent, httpError, ApiError, requirePermission }: CreacionGuiaDependencies) {
   app.post("/api/logistica/guias", requirePermission(['carga_camion', 'rutas'], 'create'), async (req, res) => {
     try {
-      const { camionId, rutaId, etiquetasIds, responsablesCarga, responsableTransporte, pesoSalida, vendedorId, clienteIds, colchonEtiquetaIds } = req.body;
+      const { camionId, rutaId, etiquetasIds, responsableTransporte, vendedorId, clienteIds, colchonEtiquetaIds } = req.body;
       if (!camionId || !Array.isArray(etiquetasIds) || etiquetasIds.length === 0) {
         return res.status(400).json({ error: "Se requiere camionId y al menos una etiqueta para la guía" });
       }
@@ -74,19 +74,39 @@ export function registrarCreacionGuia({ app, db, nextGuiaDespachoConsecutivo, re
         if (capacidadKg > 0 && totalKg > capacidadKg + 0.0001) {
           throw new ApiError(400, `Excede capacidad: la carga es de ${totalKg.toFixed(2)} kg y supera la capacidad del camión (${capacidadKg.toFixed(2)} kg).`);
         }
-        // 4. Stock Bodega Central suficiente (no cargar más de lo que hay)
+        // 4. Reservar disponibilidad para órdenes pendientes. Administración
+        // envía la orden; el saldo solo se mueve cuando Bodega confirma carga.
+        const guiasPendientes = await tx.query.guias_despacho.findMany({ where: eq(schema.guias_despacho.estado, 'PendienteCarga') });
+        const guiasPendientesIds = guiasPendientes.map((g: any) => g.id);
+        const detallesPendientes = guiasPendientesIds.length
+          ? await tx.query.guias_despacho_detalle.findMany({ where: inArray(schema.guias_despacho_detalle.guiaId, guiasPendientesIds) })
+          : [];
+        const etiquetasPendientesIds = detallesPendientes.map((d: any) => d.etiquetaId).filter(Boolean);
+        const etiquetasPendientes = etiquetasPendientesIds.length
+          ? await tx.query.etiquetas.findMany({ where: inArray(schema.etiquetas.id, etiquetasPendientesIds) })
+          : [];
+        const etiquetasPendientesPorId = new Map(etiquetasPendientes.map((e: any) => [String(e.id), e]));
+        const kgReservados = new Map<string, number>();
+        for (const detalle of detallesPendientes as any[]) {
+          const etiqueta = etiquetasPendientesPorId.get(String(detalle.etiquetaId || ''));
+          if (!etiqueta || etiqueta.estado !== 'ReservadaCarga') continue;
+          kgReservados.set(etiqueta.producto, (kgReservados.get(etiqueta.producto) || 0) + Number(etiqueta.pesoNeto ?? detalle.cantidadKg ?? detalle.cartones));
+        }
+
         const kgPorProducto = new Map<string, number>();
         for (const etiqueta of etiquetasCargar as any[]) kgPorProducto.set(etiqueta.producto, (kgPorProducto.get(etiqueta.producto) || 0) + Number(etiqueta.pesoNeto ?? etiqueta.pesoBodega));
         for (const [producto, cantidadKg] of kgPorProducto) {
-          const stockBodega = await tx.query.inventario.findFirst({
+          const saldosBodega = await tx.query.inventario.findMany({
             where: and(
               eq(schema.inventario.producto, producto),
               eq(schema.inventario.ubicacion, 'Bodega Central'),
               eq(schema.inventario.unidad, 'kg')
             )
           });
-          if (!stockBodega || stockBodega.unidad !== 'kg' || stockBodega.cantidad < cantidadKg) {
-            throw new ApiError(400, `Stock insuficiente o no confirmado en kg en Bodega Central para ${producto} (se requieren ${cantidadKg.toFixed(2)} kg)`);
+          const stockDisponible = saldosBodega.reduce((sum: number, saldo: any) => sum + Number(saldo.cantidad || 0), 0);
+          const libre = stockDisponible - (kgReservados.get(producto) || 0);
+          if (libre + 0.0001 < cantidadKg) {
+            throw new ApiError(400, `Stock libre insuficiente en Bodega Central para ${producto}: ${Math.max(0, libre).toFixed(2)} kg disponibles; se requieren ${cantidadKg.toFixed(2)} kg.`);
           }
         }
 
@@ -117,13 +137,13 @@ export function registrarCreacionGuia({ app, db, nextGuiaDespachoConsecutivo, re
           clientesIds: idsSeleccionados.length ? JSON.stringify(idsSeleccionados) : null,
           colchonExtraJson: colchón.length ? JSON.stringify(colchón) : null,
           fecha: new Date().toISOString(),
-          horaCarga: new Date().toTimeString().slice(0, 8),
-          responsableCarga: responsablesCarga || null,
+          horaCarga: null,
+          responsableCarga: null,
           responsableTransporte: responsableTransporte || null,
           totalCartones: totalKg,
           totalKg,
-          pesoSalida: pesoSalida != null ? Number(pesoSalida) : null,
-          estado: 'Cargada',
+          pesoSalida: null,
+          estado: 'PendienteCarga',
           rutaOrdenJson
         });
 
@@ -136,90 +156,28 @@ export function registrarCreacionGuia({ app, db, nextGuiaDespachoConsecutivo, re
             cartones: Number(etiqueta.pesoNeto),
             cantidadKg: Number(etiqueta.pesoNeto),
             pesoAnden: etiqueta.pesoBruto || null,
-            estadoSalida: 'checked'
+            estadoSalida: 'pendiente'
           });
 
-          // Marcar etiqueta Cargada + guía de despacho
+          // Administración reserva las etiquetas indicadas en la orden. La
+          // custodia y el movimiento de inventario cambian cuando Bodega
+          // confirma que cargó físicamente el camión.
           await tx.update(schema.etiquetas)
-            .set({ estado: 'Cargada', ubicacionActual: camion.nombre, guiaDespachoId: guiaId, saldoKg: Number(etiqueta.pesoNeto) })
+            .set({ estado: 'ReservadaCarga', ubicacionActual: 'Bodega Central', guiaDespachoId: guiaId })
             .where(eq(schema.etiquetas.id, etiqueta.id));
-
-          // Bodega → Camión (bloquear stock)
-          const stockBodega = await tx.query.inventario.findFirst({
-            where: and(
-              eq(schema.inventario.producto, etiqueta.producto),
-              eq(schema.inventario.ubicacion, 'Bodega Central'),
-              eq(schema.inventario.unidad, 'kg')
-            )
-          });
-          if (stockBodega) {
-            await tx.update(schema.inventario)
-              .set({ cantidad: stockBodega.cantidad - Number(etiqueta.pesoNeto), ultima_actualizacion: new Date().toISOString() })
-              .where(eq(schema.inventario.id, stockBodega.id));
-          }
-          const camionStock = await tx.query.inventario.findFirst({
-            where: and(
-              eq(schema.inventario.producto, etiqueta.producto),
-              eq(schema.inventario.ubicacion, camion.nombre),
-              eq(schema.inventario.unidad, 'kg')
-            )
-          });
-          if (camionStock) {
-            await tx.update(schema.inventario)
-            .set({ cantidad: camionStock.cantidad + Number(etiqueta.pesoNeto), ultima_actualizacion: new Date().toISOString() })
-              .where(eq(schema.inventario.id, camionStock.id));
-          } else {
-            await tx.insert(schema.inventario).values({
-              id: crypto.randomUUID(),
-              producto: etiqueta.producto,
-              cantidad: Number(etiqueta.pesoNeto),
-              unidad: 'kg',
-              ubicacion: camion.nombre,
-              ultima_actualizacion: new Date().toISOString()
-            });
-          }
-          await tx.insert(schema.movimientosInventario).values({
-            id: crypto.randomUUID(),
-            producto: etiqueta.producto,
-            cantidad: Number(etiqueta.pesoNeto),
-            unidad: 'kg',
-            tipo: 'Carga Camión',
-            origen: 'Bodega Central',
-            destino: camion.nombre,
-            fecha: new Date().toISOString(),
-            referencia_id: guiaId
-          });
 
           etiquetasParaTraza.push({ etiquetaId: etiqueta.id, codigo: etiqueta.codigoUnico });
         }
-
-        // 7. Punto de custodia con báscula: peso andén (esperado) vs peso de salida del camión
-        if (pesoSalida != null && totalKg > 0) {
-          const totalPesoAnden = totalKg;
-          await registrarPesoPunto({
-            cliente: tx,
-            referenciaId: guiaId,
-            tipoReferencia: 'Carga Camión',
-            producto: (etiquetasCargar[0] as any)?.producto || 'Carga (mixto)',
-            cantidadUnidades: totalKg,
-            unidad: 'kg',
-            pesoEsperado: totalPesoAnden,
-            pesoReal: Number(pesoSalida),
-            responsable: responsablesCarga,
-            ubicacion: camion.nombre,
-            observaciones: `Carga verificada de ${totalKg} kg; etiquetas pesadas manualmente`
-          });
-        }
       });
 
-      // Traza por etiqueta (fuera de la transacción para evitar SQLITE_BUSY)
+      // Registrar la reserva; la traza de carga real la escribe Bodega al confirmar.
       for (const e of etiquetasParaTraza) {
-        await recordEvent(e.etiquetaId, 'Cargada', camion.nombre, guiaIdRef, req.headers['x-user-id'] as string || 'system');
+        await recordEvent(e.etiquetaId, 'Reservada para carga', 'Bodega Central', guiaIdRef, req.headers['x-user-id'] as string || 'system');
       }
 
       const colchonResumen = await db.query.guias_despacho.findFirst({ where: eq(schema.guias_despacho.id, guiaIdRef!) });
       const colchonExtra = colchonResumen?.colchonExtraJson ? JSON.parse(colchonResumen.colchonExtraJson) : [];
-      res.status(201).json({ success: true, message: `Guía de despacho creada: ${totalCartonesResumen.toFixed(2)} kg`, totalKg: totalCartonesResumen, colchonKg: colchonExtra.reduce((s: number, x: any) => s + Number(x.cantidad || 0), 0), colchonPorProducto: colchonExtra });
+      res.status(201).json({ success: true, message: `Orden de carga enviada a Bodega: ${totalCartonesResumen.toFixed(2)} kg`, totalKg: totalCartonesResumen, colchonKg: colchonExtra.reduce((s: number, x: any) => s + Number(x.cantidad || 0), 0), colchonPorProducto: colchonExtra, estado: 'PendienteCarga' });
     } catch (error: any) {
       httpError(res, error);
     }

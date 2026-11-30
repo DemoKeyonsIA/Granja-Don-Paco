@@ -275,6 +275,59 @@ export async function initializeNeonDatabase(db: any) {
   // Bodeguero en la versión alojada. No reutiliza ni reinicia las rutas reales.
   const fechaDemoBodega = new Date().toISOString();
 
+  // Orden visible en Bodega para recorrer el flujo real: Administración la
+  // prepara, Bodega carga el camión y luego el vendedor recibe la ruta.
+  const camionCargaDemoId = 'DEMO-TRUCK-BODEGA-CARGA';
+  const rutaCargaDemoId = 'DEMO-ROUTE-BODEGA-CARGA';
+  await db.insert(schema.camiones).values({
+    id: camionCargaDemoId, nombre: 'Camión demo · carga pendiente', placa: 'DEMO-BOD-02',
+    camioneroId: '2', vendedor_id: '2', ruta_defecto: 'Ruta demo · carga pendiente',
+    capacidad_cartones: 100, estado: 'Activo',
+  }).onConflictDoNothing();
+  await db.insert(schema.rutas).values({
+    id: rutaCargaDemoId, nombre: 'Ruta demo · carga pendiente', vendedor_asignado: '2',
+    camion_id: camionCargaDemoId, cliente_ids: 'DEMO-CLI-001,DEMO-CLI-005',
+    dias_frecuencia: 'Lunes a Sábado', kilometraje_aprox: 24, estado: 'Activa', capacidad_max_cartones: 100,
+  }).onConflictDoNothing();
+  const guiaCargaDemoId = 'DEMO-GUIA-BODEGA-PENDIENTE';
+  const guiaCargaDemo = await db.query.guias_despacho.findFirst({ where: eq(schema.guias_despacho.id, guiaCargaDemoId) });
+  if (!guiaCargaDemo) {
+    await db.transaction(async (tx: any) => {
+      const cantidades = [
+        { id: 'DEMO-BOD-CARGA-ETQ-GRANDES', codigo: 'DEMO-BOD-CARGA-GRANDES-01', producto: 'Huevos Grandes', kg: 4, lote: 'DEMO-GRANDE-20261116' },
+        { id: 'DEMO-BOD-CARGA-ETQ-MEDIANOS', codigo: 'DEMO-BOD-CARGA-MEDIANOS-01', producto: 'Huevos Medianos', kg: 3, lote: 'DEMO-MEDIANO-20261115' },
+      ];
+      const clientesCargaDemo = ['DEMO-CLI-001', 'DEMO-CLI-005'];
+      await tx.insert(schema.guias_despacho).values({
+        id: guiaCargaDemoId, consecutivo: 'GD-DEMO-BODEGA-001', camionId: camionCargaDemoId,
+        rutaId: rutaCargaDemoId, fecha: fechaDemoBodega, vendedorId: '2',
+        clientesIds: JSON.stringify(clientesCargaDemo), totalCartones: 7, totalKg: 7,
+        estado: 'PendienteCarga', responsableTransporte: 'Comercial Central',
+        rutaOrdenJson: JSON.stringify(clientesCargaDemo.map((clienteId, index) => ({
+          clienteId, orden: index + 1,
+          nombre: clientesDemo.find((cliente: any) => cliente.id === clienteId)?.nombre || clienteId,
+        }))),
+      });
+      for (const [index, item] of cantidades.entries()) {
+        await tx.insert(schema.etiquetas).values({
+          id: item.id, codigoUnico: item.codigo, producto: item.producto,
+          cantidad: item.kg, unidad: 'kg', pesoBruto: item.kg + 0.2, pesoNeto: item.kg,
+          saldoKg: null, pesoOrigen: 'Manual', pesoRegistradoPor: '7', pesoRegistradoEn: fechaDemoBodega,
+          fechaProduccion: now.slice(0, 10), fechaEmpaque: now.slice(0, 10), fechaVencimiento: '2026-12-20',
+          granjaOrigen: 'Granja Demostración Occidente', galeronOrigen: 'Galerón Las Lomas',
+          clasificacion: item.producto.includes('Medianos') ? 'Mediano' : 'Grande', tara: 0.2,
+          estado: 'ReservadaCarga', ubicacionActual: 'Bodega Central', lote: item.lote,
+          pesoBodega: item.kg, guiaDespachoId: guiaCargaDemoId,
+        });
+        await tx.insert(schema.guias_despacho_detalle).values({
+          id: `${guiaCargaDemoId}-DET-${index + 1}`, guiaId: guiaCargaDemoId,
+          etiquetaId: item.id, producto: item.producto, cartones: item.kg,
+          cantidadKg: item.kg, pesoAnden: item.kg + 0.2, estadoSalida: 'pendiente',
+        });
+      }
+    });
+  }
+
   // Una recepción reciente deja contenido en el historial del módulo.
   const trasladoRecibidoId = 'DEMO-BOD-TRASLADO-RECIBIDO';
   const trasladoRecibidoExistente = await db.query.traslados.findFirst({ where: eq(schema.traslados.id, trasladoRecibidoId) });

@@ -33,13 +33,11 @@ export default function Despacho({ currentUser }: DespachoProps) {
   const [etiquetaIds, setEtiquetaIds] = useState<string[]>([]);
   const [colchonEtiquetaIds, setColchonEtiquetaIds] = useState<string[]>([]);
   const [etiquetasDisponibles, setEtiquetasDisponibles] = useState<any[]>([]);
-  const [responsableCarga, setResponsableCarga] = useState('');
   const [responsableTransporte, setResponsableTransporte] = useState('');
   const [vendedorId, setVendedorId] = useState('');
   const [clienteIds, setClienteIds] = useState<string[]>([]);
   const [vendedores, setVendedores] = useState<any[]>([]);
   const [clientes, setClientes] = useState<any[]>([]);
-  const [pesoSalida, setPesoSalida] = useState(0);
   const [busquedaCliente, setBusquedaCliente] = useState('');
   const [paso, setPaso] = useState(1);
   const [wizardAbierto, setWizardAbierto] = useState(false);
@@ -175,7 +173,7 @@ export default function Despacho({ currentUser }: DespachoProps) {
     { n: 1, t: 'Ruta y clientes', ok: clienteIds.length > 0 },
     { n: 2, t: 'Camión y vendedor', ok: camionId !== '' },
     { n: 3, t: 'Carga', ok: etiquetaIds.length > 0 },
-    { n: 4, t: 'Revisar y emitir', ok: false },
+    { n: 4, t: 'Revisar y enviar a Bodega', ok: false },
   ];
 
   // Fecha de salida sugerida según los días de frecuencia de la ruta.
@@ -296,17 +294,16 @@ export default function Despacho({ currentUser }: DespachoProps) {
           camionId, rutaId: rutaId || undefined,
           etiquetasIds: etiquetaIds,
           colchonEtiquetaIds: colchonEtiquetaIds.filter(id => etiquetaIds.includes(id)),
-          responsablesCarga: responsableCarga || currentUser.name,
           responsableTransporte: responsableTransporte || vendedores.find(v => v.id === vendedorId)?.name || currentUser.name,
           vendedorId: vendedorId || undefined,
-          clienteIds: clienteIds.length > 0 ? clientesOrdenadosGeo.map((c: any) => c.id) : undefined,
-          pesoSalida: pesoSalida || undefined
+          clienteIds: clienteIds.length > 0 ? clientesOrdenadosGeo.map((c: any) => c.id) : undefined
         })
       });
       if (res.ok) {
-        toast.success('Guía de despacho creada');
+        const resultado = await res.json().catch(() => ({}));
+        toast.success(resultado.message || 'Orden de carga enviada a Bodega');
         setEtiquetaIds([]); setColchonEtiquetaIds([]); setCamionId(''); setRutaId(''); setVendedorId(''); setClienteIds([]);
-        setPesoSalida(0); setResponsableCarga(''); setResponsableTransporte(''); setSug(null); setSugError('');
+        setResponsableTransporte(''); setSug(null); setSugError('');
         setBusquedaCliente('');
         setPaso(1); setWizardAbierto(false);
         await fetchGuias(); await fetchCamiones();
@@ -324,7 +321,7 @@ export default function Despacho({ currentUser }: DespachoProps) {
     if (loading) return;
     setWizardAbierto(false);
     setEtiquetaIds([]); setColchonEtiquetaIds([]); setCamionId(''); setRutaId(''); setVendedorId(''); setClienteIds([]);
-    setPesoSalida(0); setResponsableCarga(''); setResponsableTransporte(''); setSug(null); setSugError('');
+    setResponsableTransporte(''); setSug(null); setSugError('');
     setBusquedaCliente('');
     setPaso(1);
   };
@@ -440,7 +437,7 @@ export default function Despacho({ currentUser }: DespachoProps) {
                   </span>
                   <div>
                     <h4 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>Nueva Guía de Despacho</h4>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Ruta, camión, carga y emisión en 4 pasos · todo se ajusta antes de emitir</p>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Asigna la ruta, el camión, el vendedor y los productos; Bodega confirma la carga física.</p>
                   </div>
                 </div>
                 <button type="button" onClick={cerrarWizard} aria-label="Cerrar" className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors" style={{ color: 'var(--text-muted)' }}>
@@ -676,10 +673,6 @@ export default function Despacho({ currentUser }: DespachoProps) {
                   )}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Responsable de carga</label>
-                  <input value={responsableCarga} onChange={e => setResponsableCarga(e.target.value)} placeholder="Despachador" className="w-full input" />
-                </div>
-                <div className="space-y-1.5">
                   <label className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Referencia de la ruta</label>
                   <input value={recorridoNombre || 'Sin ruta'} readOnly disabled className="w-full input opacity-60" />
                 </div>
@@ -759,19 +752,6 @@ export default function Despacho({ currentUser }: DespachoProps) {
                 )}
               </div>
 
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Peso de salida</label>
-                  <div className="relative">
-                    <input type="number" min="0" value={pesoSalida} onChange={e => setPesoSalida(Number(e.target.value))} placeholder="0" className="w-full input pr-10" />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold pointer-events-none" style={{ color: 'var(--text-muted)' }}>kg</span>
-                  </div>
-                </div>
-                <div className="flex items-end">
-                  <p className="text-xs pb-2" style={{ color: 'var(--text-muted)' }}>Se contrasta con el peso de llegada al cerrar la guía.</p>
-                </div>
-              </div>
-
               <div>
                 <label className="text-xs font-semibold text-muted">Productos EnBodega ({etiquetasDisponibles.length} etiquetas) — seleccionar para cargar</label>
                 <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>En cada etiqueta cargada, podés marcar cuántos cartones quedan como extra para ventas imprevistas. El extra también se controla en el cuadre.</p>
@@ -837,7 +817,7 @@ export default function Despacho({ currentUser }: DespachoProps) {
             </div>
             )}
 
-            {/* Paso 4 · Revisar y emitir */}
+            {/* Paso 4 · Revisar y enviar a Bodega */}
             {paso === 4 && (
             <div className="space-y-5">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
@@ -845,12 +825,11 @@ export default function Despacho({ currentUser }: DespachoProps) {
                   { label: 'Camión', valor: camionSel?.nombre || '—', icono: Truck },
                   { label: 'Ruta', valor: recorridoNombre || 'Sin ruta', icono: Route },
                   { label: 'Vendedor', valor: vendedores.find(v => v.id === vendedorId)?.name || '—', icono: Users },
-                  { label: 'Responsable de carga', valor: responsableCarga || '—', icono: Boxes },
                   { label: 'Etiquetas', valor: `${etiquetaIds.length} · ${kilosSeleccionados.toFixed(2)} kg`, icono: Receipt },
                   { label: 'Colchón extra', valor: `${kilosColchon.toFixed(2)} kg en ${colchonEtiquetaIds.filter(id => etiquetaIds.includes(id)).length} etiquetas`, icono: Boxes },
                   { label: 'Clientes', valor: String(clienteIds.length), icono: Users },
-                  { label: 'Peso de salida', valor: pesoSalida > 0 ? `${pesoSalida} kg` : 'Sin registrar', icono: Boxes },
-                  { label: 'Fecha de salida', valor: new Date().toLocaleDateString('es-CR'), icono: CalendarDays },
+                  { label: 'Estado', valor: 'Pendiente de carga en Bodega', icono: Boxes },
+                  { label: 'Fecha', valor: new Date().toLocaleDateString('es-CR'), icono: CalendarDays },
                 ].map(({ label, valor, icono: Icono }) => (
                   <div key={label} className="rounded-xl p-3 space-y-1" style={{ background: 'var(--bg-elevated, var(--bg-card))', border: '1px solid var(--border-default)' }}>
                     <p className="text-[11px] font-bold uppercase tracking-wide flex items-center gap-1" style={{ color: 'var(--text-muted)' }}><Icono className="w-3 h-3" /> {label}</p>
@@ -880,11 +859,9 @@ export default function Despacho({ currentUser }: DespachoProps) {
                 </div>
               )}
 
-              {pesoSalida === 0 && (
-                <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-                  <Info className="w-3.5 h-3.5 shrink-0" /> Sin peso de salida: el camión saldrá sin registro de kilos. Podés agregarlo al cerrar la guía.
-                </p>
-              )}
+              <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                <Info className="w-3.5 h-3.5 shrink-0" /> Al enviar, los productos quedan reservados. Bodega revisa y confirma la carga del camión.
+              </p>
             </div>
             )}
 
@@ -920,7 +897,7 @@ export default function Despacho({ currentUser }: DespachoProps) {
                   <button onClick={crearGuia} disabled={loading || etiquetaIds.length === 0 || sinPesarSeleccionadas > 0}
                     className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50 flex items-center gap-1.5" style={{ background: 'var(--brand-primary)' }}>
                     {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    {loading ? 'Creando…' : `Emitir Guía (${etiquetaIds.length} etiquetas${clienteIds.length > 0 ? ` · ${clienteIds.length} clientes` : ''})`}
+                    {loading ? 'Enviando…' : `Enviar orden a Bodega (${etiquetaIds.length} etiquetas)`}
                   </button>
                 )}
               </div>
@@ -1017,7 +994,7 @@ export default function Despacho({ currentUser }: DespachoProps) {
                   {(() => {
                     const emitidas = (guiaDetalle.ventas || []).filter((v: any) => v.estado === 'Emitida');
                     const pasos = [
-                      { icon: <Box className="w-3 h-3 text-blue-600" />, bg: 'bg-blue-100', t: 'Guía de despacho creada', d: `${fmtFecha(guiaDetalle.fecha)} ${fmtHora(guiaDetalle.fecha)} · ${Number(guiaDetalle.totalKg ?? guiaDetalle.totalCartones).toFixed(2)} ${guiaDetalle.totalKg != null ? 'kg' : 'cartones'} cargados a ${guiaDetalle.camionNombre}`, activo: guiaDetalle.estado === 'Cargada' },
+                      { icon: <Box className="w-3 h-3 text-blue-600" />, bg: 'bg-blue-100', t: guiaDetalle.estado === 'PendienteCarga' ? 'Orden enviada a Bodega' : 'Carga física confirmada por Bodega', d: `${fmtFecha(guiaDetalle.fecha)} ${fmtHora(guiaDetalle.fecha)} · ${Number(guiaDetalle.totalKg ?? guiaDetalle.totalCartones).toFixed(2)} kg para ${guiaDetalle.camionNombre}${guiaDetalle.estado === 'PendienteCarga' ? '' : ` · ${guiaDetalle.responsableCarga || 'Responsable no registrado'} · ${guiaDetalle.horaCarga || ''}`}`, activo: guiaDetalle.estado !== 'PendienteCarga' },
                       { icon: <Navigation className="w-3 h-3 text-amber-600" />, bg: 'bg-amber-100', t: 'Salida a ruta', d: guiaDetalle.recibidoEn ? `${fmtFecha(guiaDetalle.recibidoEn)} ${fmtHora(guiaDetalle.recibidoEn)}` : 'Pendiente de marcar EnRuta', activo: guiaDetalle.estado === 'EnRuta' || guiaDetalle.estado === 'Cerrada' },
                       { icon: <Receipt className="w-3 h-3 text-emerald-600" />, bg: 'bg-emerald-100', t: `Ventas en ruta (${emitidas.length} tiquetes de ruta)`, d: emitidas.length === 0 ? 'Sin ventas registradas aún' : emitidas.map((v: any) => `${v.tiqueteConsecutivo} · ${v.producto} × ${v.cartones} ct · ${fmtCRC(v.total)}`).join(' · '), activo: emitidas.length > 0 && guiaDetalle.estado !== 'Cerrada' },
                       { icon: <MapPin className="w-3 h-3 text-sky-600" />, bg: 'bg-sky-100', t: 'Fin de día en la caja', d: guiaDetalle.finDiaFecha ? `${fmtFecha(guiaDetalle.finDiaFecha)} ${fmtHora(guiaDetalle.finDiaFecha)} · ventas bloqueadas hasta cuadre` : 'Pendiente (lo cierra el vendedor en Caja Ruta)', activo: Boolean(guiaDetalle.finDiaFecha) && guiaDetalle.estado !== 'Cerrada' },
