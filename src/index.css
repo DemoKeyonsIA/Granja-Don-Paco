@@ -411,11 +411,12 @@ textarea::placeholder {
   button.rounded-xl,
   button.rounded-2xl { border-radius: var(--radius-pill); }
 
-  /* Recepción móvil: radio de tarjeta para superficies; radio de control para acciones. */
+  /* Bodega móvil: los contenedores usan radio de tarjeta; las acciones, radio de control. */
   .bodega-movil .rounded-2xl {
-    border-radius: var(--r-component) !important;
+    border-radius: var(--r-card) !important;
   }
 
+  .bodega-movil button.rounded-2xl,
   .bodega-movil button.rounded-lg,
   .bodega-movil button.rounded-xl {
     border-radius: var(--r-control) !important;
@@ -426,11 +427,26 @@ textarea::placeholder {
     outline-offset: 2px;
   }
 
+  .bodega-movil :is(h1, h2, h3) {
+    font-family: var(--font-display);
+  }
+
   .bodega-movil .bodega-detalle-abierto { display: none; }
   .bodega-movil details[open] .bodega-detalle-cerrado { display: none; }
   .bodega-movil details[open] .bodega-detalle-abierto { display: inline; }
   .bodega-movil .bodega-detalle-flecha { transition: transform 160ms ease; }
   .bodega-movil details[open] .bodega-detalle-flecha { transform: rotate(90deg); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bodega-movil *,
+    .bodega-movil *::before,
+    .bodega-movil *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 
   .card-surface,
   .card-elevated { border-radius: var(--radius-lg); }
