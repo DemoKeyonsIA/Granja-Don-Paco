@@ -877,15 +877,27 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   return (
       <div className="bodega-movil max-w-md mx-auto px-4 pb-8 animate-in fade-in">
         <h2 className="text-xl font-extrabold mb-1" style={{ color: 'var(--text-primary)' }}>Bodega</h2>
-        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>Carga los camiones asignados y confirma las recepciones y devoluciones.</p>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>Elige qué movimiento vas a registrar.</p>
 
-        <div className="grid grid-cols-3 p-1 rounded-xl mb-4" role="group" aria-label="Trabajo de bodega" style={{ background: 'var(--bg-muted)' }}>
-          <button type="button" aria-pressed={vistaTrabajo === 'rutas'} onClick={() => setVistaTrabajo('rutas')} className="min-h-11 rounded-lg px-2 text-sm font-bold"
-            style={{ background: vistaTrabajo === 'rutas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>Rutas <span className="tabular-nums">{ordenesCarga.length}</span></button>
-          <button type="button" aria-pressed={vistaTrabajo === 'cargas'} onClick={() => setVistaTrabajo('cargas')} className="min-h-11 rounded-lg px-2 text-sm font-bold"
-            style={{ background: vistaTrabajo === 'cargas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>Cargas de granja</button>
-          <button type="button" aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="min-h-11 rounded-lg px-2 text-sm font-bold"
-            style={{ background: vistaTrabajo === 'retornos' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>Devoluciones <span className="tabular-nums">{retornosPendientes.length}</span></button>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl mb-3" role="group" aria-label="Elige un movimiento de bodega" style={{ background: 'var(--bg-muted)' }}>
+          <button type="button" aria-pressed={vistaTrabajo === 'cargas'} onClick={() => setVistaTrabajo('cargas')} className="min-h-16 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+            style={{ background: vistaTrabajo === 'cargas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
+            De granja a bodega <span className="ml-1 tabular-nums">{cargas.length}</span>
+          </button>
+          <button type="button" aria-pressed={vistaTrabajo === 'rutas'} onClick={() => setVistaTrabajo('rutas')} className="min-h-16 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+            style={{ background: vistaTrabajo === 'rutas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
+            De bodega a camión <span className="ml-1 tabular-nums">{ordenesCarga.length}</span>
+          </button>
+          <button type="button" aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="min-h-16 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+            style={{ background: vistaTrabajo === 'retornos' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
+            De ruta a bodega <span className="ml-1 tabular-nums">{retornosPendientes.length}</span>
+          </button>
+        </div>
+
+        <div className="mb-4 rounded-xl px-4 py-3 text-sm" role="status" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
+          {vistaTrabajo === 'cargas' && <><strong>Recibe la carga de la granja.</strong> Al confirmar, los huevos se suman al inventario de Bodega.</>}
+          {vistaTrabajo === 'rutas' && <><strong>Carga el camión según la ruta asignada.</strong> Al confirmar, los huevos pasan de Bodega al camión.</>}
+          {vistaTrabajo === 'retornos' && <><strong>Recibe lo que volvió de la ruta.</strong> Al confirmar, los huevos aceptados regresan al inventario de Bodega.</>}
         </div>
 
         {vistaTrabajo === 'rutas' ? renderOrdenesRuta() : vistaTrabajo === 'retornos' ? renderRetornos() : errorCarga && !cargando ? (
