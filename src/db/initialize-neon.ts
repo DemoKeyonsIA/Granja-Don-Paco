@@ -271,6 +271,117 @@ export async function initializeNeonDatabase(db: any) {
     }).where(eq(schema.guias_despacho.id, guiaDemo.id));
   }
 
+  // Datos sintéticos, aislados e idempotentes para revisar visualmente el rol
+  // Bodeguero en la versión alojada. No reutiliza ni reinicia las rutas reales.
+  const fechaDemoBodega = new Date().toISOString();
+
+  // Una recepción reciente deja contenido en el historial del módulo.
+  const trasladoRecibidoId = 'DEMO-BOD-TRASLADO-RECIBIDO';
+  const trasladoRecibidoExistente = await db.query.traslados.findFirst({ where: eq(schema.traslados.id, trasladoRecibidoId) });
+  if (!trasladoRecibidoExistente) {
+    await db.transaction(async (tx: any) => {
+      await tx.insert(schema.traslados).values({
+        id: trasladoRecibidoId, cargaId: 'DEMO-BOD-CARGA-RECIBIDA', camionId: null,
+        vehiculo: 'Transporte demo · Granja Occidente', creadoPorId: '8', confirmadoPorId: '8',
+        granjaOrigenId: 'DEMO-FARM-001', bodegaDestinoId: 'Bodega Central',
+        fechaSalida: fechaDemoBodega, fechaLlegada: fechaDemoBodega,
+        responsableEntrega: 'Encargado de galerón demo', responsableTransporte: 'Transporte demo',
+        estado: 'Recibido', observaciones: 'Registro sintético para revisar el historial de Bodega.',
+      });
+      await tx.insert(schema.movimientosInventario).values({
+        id: 'DEMO-BOD-MOV-RECIBIDO', producto: 'Huevos Medianos', cantidad: 6.5, unidad: 'kg',
+        tipo: 'Traslado', origen: 'Granja Demostración Occidente', destino: 'Bodega Central',
+        fecha: fechaDemoBodega, referencia_id: trasladoRecibidoId, registradoPor: '8', lote: 'DEMO-BOD-RECIBIDO-01',
+      });
+      await tx.insert(schema.recepciones).values({
+        id: 'DEMO-BOD-RECEPCION-RECIBIDA', trasladoId: trasladoRecibidoId,
+        fechaRecepcion: fechaDemoBodega, cantidadEsperada: 0, cantidadRecibida: 0,
+        diferencia: 0, cantidadKgEsperada: 6.5, cantidadKgRecibida: 6.5, diferenciaKg: 0,
+        responsableRecepcion: 'Bodeguero demo', estado: 'Conforme',
+      });
+      const stockMedianos = await tx.query.inventario.findFirst({ where: eq(schema.inventario.id, 'DEMO-STOCK-002') });
+      if (stockMedianos) {
+        await tx.update(schema.inventario).set({ cantidad: Number(stockMedianos.cantidad) + 6.5, ultima_actualizacion: fechaDemoBodega })
+          .where(eq(schema.inventario.id, stockMedianos.id));
+      } else {
+        await tx.insert(schema.inventario).values({
+          id: 'DEMO-BOD-STOCK-MEDIANOS', producto: 'Huevos Medianos', cantidad: 6.5,
+          unidad: 'kg', ubicacion: 'Bodega Central', lote: 'DEMO-BOD-RECIBIDO-01', ultima_actualizacion: fechaDemoBodega,
+        });
+      }
+    });
+  }
+
+  // Una carga con dos líneas en tránsito permite revisar la recepción conjunta.
+  const cargasDemoBodega = [
+    { id: 'DEMO-BOD-TRASLADO-GRANDES', producto: 'Huevos Grandes', cantidad: 14, lote: 'DEMO-BOD-GRANDES-01' },
+    { id: 'DEMO-BOD-TRASLADO-MEDIANOS', producto: 'Huevos Medianos', cantidad: 9, lote: 'DEMO-BOD-MEDIANOS-01' },
+  ];
+  for (const item of cargasDemoBodega) {
+    const existe = await db.query.traslados.findFirst({ where: eq(schema.traslados.id, item.id) });
+    if (existe) continue;
+    await db.transaction(async (tx: any) => {
+      await tx.insert(schema.traslados).values({
+        id: item.id, cargaId: 'DEMO-BOD-CARGA-PENDIENTE', camionId: null,
+        vehiculo: 'Transporte demo · Granja Occidente', creadoPorId: '8', confirmadoPorId: '8',
+        granjaOrigenId: 'DEMO-FARM-001', bodegaDestinoId: 'Bodega Central',
+        fechaSalida: fechaDemoBodega, responsableEntrega: 'Encargado de galerón demo',
+        responsableTransporte: 'Transporte demo', estado: 'EnTransito',
+        observaciones: 'Carga sintética; confirmar recepción desde el usuario Bodeguero.',
+      });
+      await tx.insert(schema.movimientosInventario).values({
+        id: `${item.id}-MOV`, producto: item.producto, cantidad: item.cantidad, unidad: 'kg',
+        tipo: 'Traslado', origen: 'Granja Demostración Occidente', destino: 'Bodega Central',
+        fecha: fechaDemoBodega, referencia_id: item.id, registradoPor: '8', lote: item.lote,
+      });
+    });
+  }
+
+  // Saldo común de cinco sacos para inspeccionar la asignación a un galerón.
+  const alimentoDemoId = 'DEMO-BOD-ALIMENTO-INICIAL';
+  const alimentoDemo = await db.query.inventario_alimento.findFirst({ where: eq(schema.inventario_alimento.id, alimentoDemoId) });
+  if (!alimentoDemo) {
+    await db.insert(schema.inventario_alimento).values({
+      id: alimentoDemoId, granjaId: 'DEMO-FARM-001', tipoAlimento: 'Inicial',
+      proveedor: 'Proveedor de demostración', loteAlimento: 'DEMO-ALIMENTO-INICIAL-01',
+      siloUbicacion: 'Bodega Alimento', cantidadRecibida: 5, cantidadActual: 5, unidad: 'sacos',
+      galeronAsociado: null, loteAvesAsociado: null, fechaIngreso: fechaDemoBodega,
+      responsable: 'Datos demo para validación visual', referenciaDocumentoOrigen: 'DEMO-REC-ALIMENTO-001',
+      fechaDocumentoOrigen: fechaDemoBodega.slice(0, 10), montoDocumentoOrigen: null,
+      monedaDocumentoOrigen: null, merma: 0, estado: 'Activo',
+    });
+  }
+
+  // Devolución pendiente aislada en un camión demo para probar la aceptación
+  // física sin alterar el camión de la ruta activa del vendedor.
+  const camionRetornoDemoId = 'DEMO-TRUCK-BODEGA-RETORNO';
+  await db.insert(schema.camiones).values({
+    id: camionRetornoDemoId, nombre: 'Camión demo · devolución', placa: 'DEMO-BOD-01',
+    camioneroId: null, ruta_defecto: 'Ruta demo de Bodega', capacidad_cartones: 100, estado: 'Activo',
+  }).onConflictDoNothing();
+  const guiaRetornoDemoId = 'DEMO-BOD-GUIA-RETORNO';
+  const retornoDemo = await db.query.retornos_camion.findFirst({ where: eq(schema.retornos_camion.id, 'DEMO-BOD-RETORNO-PENDIENTE') });
+  if (!retornoDemo) {
+    await db.transaction(async (tx: any) => {
+      await tx.insert(schema.guias_despacho).values({
+        id: guiaRetornoDemoId, consecutivo: 'GD-DEMO-BOD-RETORNO', camionId: camionRetornoDemoId,
+        fecha: fechaDemoBodega, responsableCarga: 'Bodeguero demo', responsableTransporte: 'Comercial demo',
+        vendedorId: '9', clientesIds: '[]', totalCartones: 2.5, totalKg: 2.5,
+        pesoSalida: 2.5, estado: 'EnRuta',
+      }).onConflictDoNothing();
+      await tx.insert(schema.inventario).values({
+        id: 'DEMO-BOD-RETORNO-STOCK-CAMION', producto: 'Huevos Grandes', cantidad: 2.5,
+        unidad: 'kg', ubicacion: 'Camión demo · devolución', lote: 'DEMO-BOD-RETORNO-01', ultima_actualizacion: fechaDemoBodega,
+      }).onConflictDoNothing();
+      await tx.insert(schema.retornos_camion).values({
+        id: 'DEMO-BOD-RETORNO-PENDIENTE', guiaId: guiaRetornoDemoId, fecha: fechaDemoBodega,
+        responsable: 'Comercial demo', registradoPor: '9', producto: 'Huevos Grandes',
+        cartones: 2.5, unidad: 'kg', cantidadAceptada: 0,
+        estado: 'PendienteBodega', condicion: 'Buen estado', tipo: 'sobrante',
+      });
+    });
+  }
+
   // Keep the initial administrator active for the demo after an interrupted seed.
   await db.update(schema.users).set({ activo: true }).where(eq(schema.users.email, 'admin@granja.com'));
 
