@@ -877,27 +877,27 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   return (
       <div className="bodega-movil max-w-md mx-auto px-4 pb-8 animate-in fade-in">
         <h2 className="text-xl font-extrabold mb-1" style={{ color: 'var(--text-primary)' }}>Bodega</h2>
-        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>Elige qué movimiento vas a registrar.</p>
+        <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>Elige el movimiento que necesitas.</p>
 
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl mb-3" role="group" aria-label="Elige un movimiento de bodega" style={{ background: 'var(--bg-muted)' }}>
-          <button type="button" aria-pressed={vistaTrabajo === 'cargas'} onClick={() => setVistaTrabajo('cargas')} className="min-h-16 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+          <button type="button" aria-label={`Recepción, ${cargas.length} ${cargas.length === 1 ? 'pendiente' : 'pendientes'}`} aria-pressed={vistaTrabajo === 'cargas'} onClick={() => setVistaTrabajo('cargas')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
             style={{ background: vistaTrabajo === 'cargas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
-            De granja a bodega <span className="ml-1 tabular-nums">{cargas.length}</span>
+            <span>Recepción</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{cargas.length} {cargas.length === 1 ? 'pendiente' : 'pendientes'}</span>
           </button>
-          <button type="button" aria-pressed={vistaTrabajo === 'rutas'} onClick={() => setVistaTrabajo('rutas')} className="min-h-16 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+          <button type="button" aria-label={`Despacho a ruta, ${ordenesCarga.length} ${ordenesCarga.length === 1 ? 'pendiente' : 'pendientes'}`} aria-pressed={vistaTrabajo === 'rutas'} onClick={() => setVistaTrabajo('rutas')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
             style={{ background: vistaTrabajo === 'rutas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
-            De bodega a camión <span className="ml-1 tabular-nums">{ordenesCarga.length}</span>
+            <span>Despacho</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{ordenesCarga.length} {ordenesCarga.length === 1 ? 'pendiente' : 'pendientes'}</span>
           </button>
-          <button type="button" aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="min-h-16 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+          <button type="button" aria-label={`Devolución de ruta, ${retornosPendientes.length} ${retornosPendientes.length === 1 ? 'pendiente' : 'pendientes'}`} aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
             style={{ background: vistaTrabajo === 'retornos' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
-            De ruta a bodega <span className="ml-1 tabular-nums">{retornosPendientes.length}</span>
+            <span>Devolución</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{retornosPendientes.length} {retornosPendientes.length === 1 ? 'pendiente' : 'pendientes'}</span>
           </button>
         </div>
 
         <div className="mb-4 rounded-xl px-4 py-3 text-sm" role="status" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
-          {vistaTrabajo === 'cargas' && <><strong>Recibe la carga de la granja.</strong> Al confirmar, los huevos se suman al inventario de Bodega.</>}
-          {vistaTrabajo === 'rutas' && <><strong>Carga el camión según la ruta asignada.</strong> Al confirmar, los huevos pasan de Bodega al camión.</>}
-          {vistaTrabajo === 'retornos' && <><strong>Recibe lo que volvió de la ruta.</strong> Al confirmar, los huevos aceptados regresan al inventario de Bodega.</>}
+          {vistaTrabajo === 'cargas' && <><strong>Recepción de granja.</strong> Registra los huevos que llegaron; al confirmar, se suman al inventario de Bodega.</>}
+          {vistaTrabajo === 'rutas' && <><strong>Despacho a ruta.</strong> Carga el camión con los productos asignados; al confirmar, salen de Bodega y pasan al inventario del camión.</>}
+          {vistaTrabajo === 'retornos' && <><strong>Devolución de ruta.</strong> Registra los huevos que regresan; al confirmar, los aceptados vuelven al inventario de Bodega.</>}
         </div>
 
         {vistaTrabajo === 'rutas' ? renderOrdenesRuta() : vistaTrabajo === 'retornos' ? renderRetornos() : errorCarga && !cargando ? (
