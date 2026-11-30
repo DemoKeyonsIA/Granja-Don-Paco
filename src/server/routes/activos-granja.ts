@@ -168,7 +168,14 @@ export function registrarRutasActivosGranja(app: any, db: any, requirePermission
     try {
       // Recupera recepciones antiguas: antes solo quedaban como solicitudes
       // pendientes y nunca generaban saldo para el asistente de asignación.
-      const recepcionesAnteriores = await db.query.aprobaciones.findMany({ where: eq(schema.aprobaciones.tipo, 'RecepcionAlimento') });
+      const recepcionesAnteriores = await db.query.aprobaciones.findMany({
+        where: and(
+          eq(schema.aprobaciones.tipo, 'RecepcionAlimento'),
+          inArray(schema.aprobaciones.estado, ['Pendiente', 'Aprobado']),
+        ),
+      });
+      const granjasDisponibles = await db.query.granjas.findMany();
+      const granjasPorId = new Map((granjasDisponibles as any[]).map(granja => [String(granja.id), granja]));
       for (const recepcion of recepcionesAnteriores) {
         if (!['Pendiente', 'Aprobado'].includes(recepcion.estado) || !recepcion.datos) continue;
         let datos: any;
@@ -178,8 +185,9 @@ export function registrarRutasActivosGranja(app: any, db: any, requirePermission
         const tipoAlimento = String(datos.tipoAlimento || '').trim();
         const cantidadSacos = Number(datos.cantidadSacos);
         if (!granjaId || !tipoAlimento || !Number.isSafeInteger(cantidadSacos) || cantidadSacos <= 0) continue;
-        const granja = await db.query.granjas.findFirst({ where: eq(schema.granjas.id, granjaId) });
+        const granja = granjasPorId.get(granjaId);
         if (!granja || granja.estado === 'Archivado') continue;
+        let datosMigrados: any = null;
         await db.transaction(async (tx: any) => {
           const inventarioAlimentoId = crypto.randomUUID();
           const fechaIngreso = new Date().toISOString();
@@ -202,8 +210,9 @@ export function registrarRutasActivosGranja(app: any, db: any, requirePermission
             referenciaDocumentoOrigen: datos.referencia || null, fechaDocumentoOrigen: null,
             montoDocumentoOrigen: null, monedaDocumentoOrigen: null, merma: 0, estado: 'Activo',
           });
-          await logAudit?.(recepcion.solicitudUsuario || 'sistema', 'RecuperarRecepcion', 'RecepcionAlimento', recepcion.id, null, nuevosDatos, 'Recepción anterior incorporada al stock común de la granja.');
+          datosMigrados = nuevosDatos;
         });
+        if (datosMigrados) await logAudit?.(recepcion.solicitudUsuario || 'sistema', 'RecuperarRecepcion', 'RecepcionAlimento', recepcion.id, null, datosMigrados, 'Recepción anterior incorporada al stock común de la granja.');
       }
       const data = await db.query.inventario_alimento.findMany();
       res.json(data);

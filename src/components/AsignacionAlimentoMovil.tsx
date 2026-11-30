@@ -27,10 +27,14 @@ export default function AsignacionAlimentoMovil({ currentUser, onBack }: { curre
 
   const cargar = async () => {
     setCargando(true); setError('');
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const headers = sessionHeaders(currentUser.id);
       const [granjasRes, galeronesRes, alimentoRes] = await Promise.all([
-        fetch('/api/granjas', { headers }), fetch('/api/galerones', { headers }), fetch('/api/alimento', { headers }),
+        fetch('/api/granjas', { headers, signal: controller.signal }),
+        fetch('/api/galerones', { headers, signal: controller.signal }),
+        fetch('/api/alimento', { headers, signal: controller.signal }),
       ]);
       const [granjasData, galeronesData, alimentoData] = await Promise.all([granjasRes.json(), galeronesRes.json(), alimentoRes.json()]);
       if (!granjasRes.ok) throw new Error(granjasData.error || 'No se pudieron cargar las granjas.');
@@ -40,8 +44,10 @@ export default function AsignacionAlimentoMovil({ currentUser, onBack }: { curre
       setGalerones((Array.isArray(galeronesData) ? galeronesData : []).filter((g: Galeron) => g.estado !== 'Archivado'));
       setLotes((Array.isArray(alimentoData) ? alimentoData : []).filter((l: LoteAlimento) => l.estado === 'Activo' && !l.galeronAsociado && Number(l.cantidadActual) > 0));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudieron cargar los datos.');
-    } finally { setCargando(false); }
+      setError(e instanceof DOMException && e.name === 'AbortError'
+        ? 'La consulta tardó demasiado. Revisa tu conexión e inténtalo de nuevo.'
+        : e instanceof Error ? e.message : 'No se pudieron cargar los datos.');
+    } finally { window.clearTimeout(timeout); setCargando(false); }
   };
 
   useEffect(() => { void cargar(); }, [currentUser.id]);
