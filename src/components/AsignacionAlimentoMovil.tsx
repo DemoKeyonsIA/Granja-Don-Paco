@@ -63,7 +63,10 @@ export default function AsignacionAlimentoMovil({ currentUser, onBack }: { curre
   const guardar = async (event: FormEvent) => {
     event.preventDefault();
     const qty = Number(cantidad);
-    if (!granja || !galeron || !lote || !Number.isFinite(qty) || qty <= 0 || qty > Number(lote.cantidadActual) || (lote.unidad === 'sacos' && !Number.isSafeInteger(qty))) {
+    if (lote?.unidad === 'sacos' && !Number.isSafeInteger(qty)) {
+      toast.error('Los sacos se asignan en cantidades enteras.'); return;
+    }
+    if (!granja || !galeron || !lote || !Number.isFinite(qty) || qty <= 0 || qty > Number(lote.cantidadActual)) {
       toast.error('Revisa la cantidad y el alimento disponible.'); return;
     }
     setEnviando(true);
@@ -126,7 +129,11 @@ export default function AsignacionAlimentoMovil({ currentUser, onBack }: { curre
         {lote && <>
       <div className="mt-4 rounded-xl bg-[var(--brand-primary-soft)] p-4 text-sm text-[var(--text-primary)]"><strong>{lote.tipoAlimento}</strong> · {Number(lote.cantidadActual)} {lote.unidad} disponibles en stock común{disponibleMismoTipo > Number(lote.cantidadActual) ? ` · ${disponibleMismoTipo} ${lote.unidad} en total` : ''}</div>
           <label className="mt-5 block text-base font-extrabold text-[var(--text-primary)]">Cantidad para este galerón
-            <input required type="number" inputMode="decimal" min="0.001" max={lote.cantidadActual} step={lote.unidad === 'sacos' ? '1' : '0.001'} value={cantidad} onChange={e => setCantidad(e.target.value)} placeholder={`Hasta ${lote.cantidadActual} ${lote.unidad}`} className="mt-2 min-h-14 w-full rounded-xl border-2 border-[var(--border-default)] bg-[var(--bg-card)] px-4 text-2xl font-extrabold tabular-nums text-[var(--text-primary)]" />
+            <input required type="number" inputMode={lote.unidad === 'sacos' ? 'numeric' : 'decimal'} min={lote.unidad === 'sacos' ? '1' : '0.001'} max={lote.cantidadActual} step={lote.unidad === 'sacos' ? '1' : '0.001'} value={cantidad} onChange={e => {
+              const valor = e.target.value;
+              if (lote.unidad === 'sacos' && valor !== '' && !/^\d+$/.test(valor)) return;
+              setCantidad(valor);
+            }} placeholder={`Hasta ${lote.cantidadActual} ${lote.unidad}`} className="mt-2 min-h-14 w-full rounded-xl border-2 border-[var(--border-default)] bg-[var(--bg-card)] px-4 text-2xl font-extrabold tabular-nums text-[var(--text-primary)]" />
           </label>
           <p className="mt-2 text-sm text-[var(--text-muted)]">El saldo del stock común baja cuando confirmas la asignación.</p>
         </>}
