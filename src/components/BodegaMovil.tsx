@@ -1094,6 +1094,16 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
     })}</div>;
   };
 
+  const conteoDevolucionesRuta = retornosPendientes.length + cierresRutaPendientes.length + reconteosRutaPendientes.length;
+  const etiquetaConteoDevoluciones = `${conteoDevolucionesRuta} ${conteoDevolucionesRuta === 1 ? 'pendiente' : 'pendientes'}`;
+  const mensajeDevoluciones = reconteosRutaPendientes.length > 0
+    ? <><strong>Administración pidió un nuevo conteo.</strong> Registra lo que llegó físicamente antes de continuar.</>
+    : cierresRutaPendientes.length > 0
+      ? <><strong>Cuenta físicamente cada devolución.</strong> El sistema comparará el cierre de ruta con tu conteo.</>
+      : retornosPendientes.length > 0
+        ? <><strong>Confirma lo que llegó.</strong> El inventario de Bodega se actualiza al guardar.</>
+        : null;
+
   // Bodega prepara rutas, recibe cargas de granja y confirma devoluciones físicas.
   return (
       <div className="bodega-movil max-w-md mx-auto px-4 pb-8 animate-in fade-in">
@@ -1109,17 +1119,17 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
             style={{ background: vistaTrabajo === 'rutas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
             <span>Despacho</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{ordenesCarga.length} {ordenesCarga.length === 1 ? 'pendiente' : 'pendientes'}</span>
           </button>
-          <button type="button" aria-label={`Devoluciones de ruta, ${retornosPendientes.length + cierresRutaPendientes.length + reconteosRutaPendientes.length} pendientes`} aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+          <button type="button" aria-label={`Devoluciones de ruta, ${etiquetaConteoDevoluciones}`} aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
             style={{ background: vistaTrabajo === 'retornos' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
-            <span>Devolución</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{retornosPendientes.length + cierresRutaPendientes.length + reconteosRutaPendientes.length} pendientes</span>
+            <span>Devolución</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{etiquetaConteoDevoluciones}</span>
           </button>
         </div>
 
-        <div className="mb-4 rounded-xl px-4 py-3 text-sm" role="status" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
+        {(vistaTrabajo !== 'retornos' || mensajeDevoluciones) && <div className="mb-4 rounded-xl px-4 py-3 text-sm" role="status" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
           {vistaTrabajo === 'cargas' && <><strong>Recepción de granja.</strong> Registra los huevos que llegaron; al confirmar, se suman al inventario de Bodega.</>}
           {vistaTrabajo === 'rutas' && <><strong>Despacho a ruta.</strong> Carga el camión con los productos asignados; al confirmar, salen de Bodega y pasan al inventario del camión.</>}
-        {vistaTrabajo === 'retornos' && <><strong>Cuenta primero; el sistema compara después.</strong> El vendedor ya envió su declaración. Registra lo que llegó físicamente antes de consultar las diferencias.</>}
-        </div>
+          {vistaTrabajo === 'retornos' && mensajeDevoluciones}
+        </div>}
 
         {vistaTrabajo === 'rutas' ? renderOrdenesRuta() : vistaTrabajo === 'retornos' ? renderRetornos() : errorCarga && !cargando ? (
           <div role="alert" className="rounded-2xl p-5 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-danger)' }}>

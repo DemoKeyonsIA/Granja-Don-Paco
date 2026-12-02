@@ -65,6 +65,34 @@ describe('operación móvil de Bodega', () => {
     expect(await screen.findByText('No hay rutas ni devoluciones por recibir')).toBeTruthy();
   });
 
+  it('usa singular en el contador y un aviso correcto para devoluciones anteriores', async () => {
+    const retornoAnterior = {
+      id: 'retorno-legacy-1', producto: 'Huevos Grandes', cartones: 0, unidad: 'kg',
+      cantidadAceptada: 0, cantidadPendiente: 2.5, estado: 'Pendiente', tipo: 'sobrante',
+      fecha: '2026-11-30T10:00:00Z', camionNombre: 'Camión 1', rutaNombre: 'Ruta Norte',
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/logistica/retornos/pendientes')) return respuesta([retornoAnterior]);
+      if (url.includes('/api/logistica/bodega/cierres-ruta-pendientes')) return respuesta([]);
+      if (url.includes('/api/logistica/bodega/reconteos-pendientes')) return respuesta({ items: [] });
+      if (url.includes('/api/logistica/guias')) return respuesta([]);
+      if (url.includes('/api/operaciones/recepciones/movil')) return respuestaRecepciones();
+      return respuesta([]);
+    }));
+
+    const user = userEvent.setup();
+    render(<BodegaMovil currentUser={USUARIO} />);
+    const devoluciones = await screen.findByRole('button', { name: 'Devoluciones de ruta, 1 pendiente' });
+    expect(devoluciones).toBeTruthy();
+    await user.click(devoluciones);
+
+    const aviso = await screen.findByRole('status');
+    expect(aviso.textContent).toContain('Confirma lo que llegó.');
+    expect(aviso.textContent).not.toContain('El vendedor ya envió su declaración');
+    expect(screen.getByText('Ruta Norte')).toBeTruthy();
+  });
+
   it('distingue una falla al cargar del estado sin recepciones y permite reintentar', async () => {
     let fallar = true;
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
