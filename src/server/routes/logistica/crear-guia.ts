@@ -85,7 +85,7 @@ export function registrarCreacionGuia({ app, db, nextGuiaDespachoConsecutivo, re
         const etiquetasPendientes = etiquetasPendientesIds.length
           ? await tx.query.etiquetas.findMany({ where: inArray(schema.etiquetas.id, etiquetasPendientesIds) })
           : [];
-        const etiquetasPendientesPorId = new Map(etiquetasPendientes.map((e: any) => [String(e.id), e]));
+        const etiquetasPendientesPorId = new Map<string, any>(etiquetasPendientes.map((e: any) => [String(e.id), e]));
         const kgReservados = new Map<string, number>();
         for (const detalle of detallesPendientes as any[]) {
           const etiqueta = etiquetasPendientesPorId.get(String(detalle.etiquetaId || ''));

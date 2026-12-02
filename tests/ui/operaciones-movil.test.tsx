@@ -22,15 +22,64 @@ afterEach(() => {
 });
 
 describe('operación móvil de Bodega', () => {
-  it('distingue una falla al cargar del estado sin recepciones y permite reintentar', async () => {
-    let fallar = true;
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      if (fallar) return respuesta({ error: 'Sin conexión' }, false);
-      return respuestaRecepciones();
+  it('cuenta por separado la devolución declarada y confirma el conteo físico de Bodega', async () => {
+    const cierre = {
+      guiaId: 'guia-1', consecutivo: 'GD-0001', fecha: '2026-11-30T10:00:00Z',
+      camionNombre: 'Camión Ruta 1', rutaNombre: 'Ruta Norte',
+      productos: [{ producto: 'Huevos Grandes', unidad: 'kg' }],
+    };
+    const post = vi.fn(async () => respuesta({ success: true, controlCruzado: { diferencias: [] } }));
+    let cuerpoPost = '';
+    let recibido = false;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST' && url.includes('/api/logistica/bodega/retorno/aceptar-sobrante')) {
+        cuerpoPost = String(init.body || '');
+        await post();
+        recibido = true;
+        return respuesta({ success: true, controlCruzado: { diferencias: [] } });
+      }
+      if (url.includes('/api/logistica/bodega/cierres-ruta-pendientes')) return respuesta(recibido ? [] : [cierre]);
+      if (url.includes('/api/logistica/bodega/reconteos-pendientes')) return respuesta({ items: [] });
+      if (url.includes('/api/logistica/retornos/pendientes')) return respuesta([]);
+      if (url.includes('/api/logistica/guias')) return respuesta([]);
+      if (url.includes('/api/operaciones/recepciones/movil')) return respuestaRecepciones();
+      return respuesta([]);
     }));
 
     const user = userEvent.setup();
     render(<BodegaMovil currentUser={USUARIO} />);
+    await user.click(await screen.findByRole('button', { name: /Devoluciones de ruta/i }));
+    expect(await screen.findByText('Ruta Norte')).toBeTruthy();
+    expect(screen.getByText('Camión Ruta 1')).toBeTruthy();
+    expect(screen.getByText('Huevos Grandes · kg')).toBeTruthy();
+    expect(screen.queryByText(/cantidad devuelta por vendedor/i)).toBeNull();
+    const cantidad = screen.getByLabelText('Huevos Grandes · kg');
+    await user.type(cantidad, '2');
+    await user.click(screen.getByRole('button', { name: 'Guardar conteo y recibir en Bodega' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(cuerpoPost)).toMatchObject({
+      guiaId: 'guia-1', conteoPorProducto: [{ producto: 'Huevos Grandes', cantidad: 2 }],
+    });
+    expect(await screen.findByText('No hay rutas ni devoluciones por recibir')).toBeTruthy();
+  });
+
+  it('distingue una falla al cargar del estado sin recepciones y permite reintentar', async () => {
+    let fallar = true;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/operaciones/recepciones/movil')) {
+        if (fallar) return respuesta({ error: 'Sin conexión' }, false);
+        return respuestaRecepciones();
+      }
+      if (url.includes('/api/logistica/bodega/reconteos-pendientes')) return respuesta({ items: [] });
+      return respuesta([]);
+    }));
+
+    const user = userEvent.setup();
+    render(<BodegaMovil currentUser={USUARIO} />);
+    await user.click(await screen.findByRole('button', { name: /Recepción,/i }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('No se cargaron las recepciones')).toBeTruthy();
 
@@ -63,11 +112,13 @@ describe('operación móvil de Bodega', () => {
       if (url.includes('/api/inventario/movimientos')) return respuesta([{
         id: 'm1', referencia_id: 't1', tipo: 'Traslado', producto: 'Huevos - Grande', cantidad: 10, unidad: 'kg',
       }]);
+      if (url.includes('/api/logistica/bodega/reconteos-pendientes')) return respuesta({ items: [] });
       return respuesta([]);
     }));
 
     const user = userEvent.setup();
     render(<BodegaMovil currentUser={USUARIO} />);
+    await user.click(await screen.findByRole('button', { name: /Recepción,/i }));
     await user.click(await screen.findByRole('button', { name: /Granja Norte.*Camión 1/i }));
 
     const recibido = await screen.findByLabelText('Peso recibido (kg)');
@@ -101,7 +152,7 @@ describe('carga móvil de Despacho', () => {
 
     fallar = false;
     await user.click(screen.getByRole('button', { name: 'Intentar de nuevo' }));
-    expect(await screen.findByRole('button', { name: /Registrar carga nueva/i })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Registrar carga de huevos/i })).toBeTruthy();
   });
 
   it('presenta el avance correcto al llegar al paso de cantidades', async () => {
@@ -115,7 +166,7 @@ describe('carga móvil de Despacho', () => {
 
     const user = userEvent.setup();
     render(<DespachoMovil currentUser={USUARIO} />);
-    await user.click(await screen.findByRole('button', { name: /Registrar carga nueva/i }));
+    await user.click(await screen.findByRole('button', { name: /Registrar carga de huevos/i }));
     await user.click(await screen.findByRole('button', { name: /Granja Norte/i }));
     await user.click(await screen.findByRole('button', { name: /Galpón 1/i }));
 

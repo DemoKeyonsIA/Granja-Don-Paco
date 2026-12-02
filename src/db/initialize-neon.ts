@@ -22,6 +22,12 @@ export async function initializeNeonDatabase(db: any) {
   await db.execute(sql`ALTER TABLE retornos_camion ADD COLUMN IF NOT EXISTS registrado_por TEXT`);
   await db.execute(sql`ALTER TABLE movimientos_inventario ADD COLUMN IF NOT EXISTS registrado_por TEXT`);
   await db.execute(sql`ALTER TABLE movimientos_inventario ADD COLUMN IF NOT EXISTS lote TEXT`);
+  await db.execute(sql`ALTER TABLE cierres_caja_ruta ADD COLUMN IF NOT EXISTS declaracion_inventario_json TEXT`);
+  await db.execute(sql`ALTER TABLE cierres_caja_ruta ADD COLUMN IF NOT EXISTS declarada_por TEXT`);
+  await db.execute(sql`ALTER TABLE cierres_caja_ruta ADD COLUMN IF NOT EXISTS declarada_en TEXT`);
+  await db.execute(sql`ALTER TABLE cierres_caja_ruta ADD COLUMN IF NOT EXISTS recepcion_inventario_json TEXT`);
+  await db.execute(sql`ALTER TABLE cierres_caja_ruta ADD COLUMN IF NOT EXISTS recibido_por TEXT`);
+  await db.execute(sql`ALTER TABLE cierres_caja_ruta ADD COLUMN IF NOT EXISTS recibido_en TEXT`);
 
   // Foundation tables for the general ledger. Automatic posting remains off
   // until the customer accountant approves the account mapping and policies.

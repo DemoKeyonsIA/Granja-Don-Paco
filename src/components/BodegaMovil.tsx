@@ -87,6 +87,21 @@ type RetornoPendiente = {
   camionNombre?: string | null;
   rutaNombre?: string | null;
 };
+type CierreRutaPendiente = {
+  guiaId: string;
+  consecutivo: string;
+  fecha: string;
+  camionNombre: string;
+  rutaNombre: string;
+  productos: Array<{ producto: string; unidad: string }>;
+};
+type RecuentoRutaPendiente = {
+  id: string;
+  referenciaId: string;
+  estado: string;
+  motivoRechazo?: string | null;
+  datos: { guiaId: string; ultimoConteo: { lineas: Array<{ producto: string; unidad: string }> } };
+};
 
 function fusionarHistorial(previas: Carga[], nuevas: Carga[]): Carga[] {
   const porCarga = new Map(previas.map(carga => [carga.cargaId, carga]));
@@ -136,6 +151,17 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   const [errorRetornos, setErrorRetornos] = useState('');
   const [cantidadRetorno, setCantidadRetorno] = useState<Record<string, string>>({});
   const [procesandoRetorno, setProcesandoRetorno] = useState<string | null>(null);
+  const [cierresRutaPendientes, setCierresRutaPendientes] = useState<CierreRutaPendiente[]>([]);
+  const [reconteosRutaPendientes, setReconteosRutaPendientes] = useState<RecuentoRutaPendiente[]>([]);
+  const [cargandoCierresRuta, setCargandoCierresRuta] = useState(true);
+  const [cargandoReconteosRuta, setCargandoReconteosRuta] = useState(true);
+  const [errorCierresRuta, setErrorCierresRuta] = useState('');
+  const [errorReconteosRuta, setErrorReconteosRuta] = useState('');
+  const [conteosCierreRuta, setConteosCierreRuta] = useState<Record<string, Record<string, string>>>({});
+  const [motivosCierreRuta, setMotivosCierreRuta] = useState<Record<string, Record<string, string>>>({});
+  const [conteosReconteoRuta, setConteosReconteoRuta] = useState<Record<string, Record<string, string>>>({});
+  const [motivosReconteoRuta, setMotivosReconteoRuta] = useState<Record<string, Record<string, string>>>({});
+  const [procesandoCierreRuta, setProcesandoCierreRuta] = useState<string | null>(null);
   const scanRef = useRef<HTMLInputElement | null>(null);
 
   const cargarRetornos = useCallback(async () => {
@@ -152,6 +178,50 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
     } finally {
       setCargandoRetornos(false);
     }
+  }, [currentUser.id]);
+
+  const cargarCierresRuta = useCallback(async () => {
+    setCargandoCierresRuta(true);
+    setErrorCierresRuta('');
+    try {
+      const response = await fetch('/api/logistica/bodega/cierres-ruta-pendientes', { headers: sessionHeaders(currentUser.id) });
+      const data = await response.json().catch(() => []);
+      if (!response.ok) throw new Error(data?.error || 'No se pudieron cargar las rutas por recibir.');
+      if (!Array.isArray(data)) throw new Error('La lista de cierres recibida no es válida.');
+      setCierresRutaPendientes(data);
+      setConteosCierreRuta(prev => {
+        const next = { ...prev };
+        for (const cierre of data as CierreRutaPendiente[]) {
+          next[cierre.guiaId] = { ...next[cierre.guiaId] };
+          for (const producto of cierre.productos || []) if (next[cierre.guiaId][producto.producto] === undefined) next[cierre.guiaId][producto.producto] = '';
+        }
+        return next;
+      });
+    } catch (error) {
+      setErrorCierresRuta(error instanceof Error ? error.message : 'No se pudieron cargar las rutas por recibir.');
+    } finally { setCargandoCierresRuta(false); }
+  }, [currentUser.id]);
+
+  const cargarReconteosRuta = useCallback(async () => {
+    setCargandoReconteosRuta(true);
+    setErrorReconteosRuta('');
+    try {
+      const response = await fetch('/api/logistica/bodega/reconteos-pendientes', { headers: sessionHeaders(currentUser.id) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'No se pudieron cargar los reconteos pendientes.');
+      const items = Array.isArray(data.items) ? data.items as RecuentoRutaPendiente[] : [];
+      setReconteosRutaPendientes(items);
+      setConteosReconteoRuta(prev => {
+        const next = { ...prev };
+        for (const item of items) {
+          next[item.id] = { ...next[item.id] };
+          for (const linea of item.datos?.ultimoConteo?.lineas || []) if (next[item.id][linea.producto] === undefined) next[item.id][linea.producto] = '';
+        }
+        return next;
+      });
+    } catch (error) {
+      setErrorReconteosRuta(error instanceof Error ? error.message : 'No se pudieron cargar los reconteos pendientes.');
+    } finally { setCargandoReconteosRuta(false); }
   }, [currentUser.id]);
 
   const cargarOrdenesCarga = useCallback(async () => {
@@ -236,6 +306,8 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
 
   useEffect(() => { cargar(); }, [cargar]);
   useEffect(() => { void cargarRetornos(); }, [cargarRetornos]);
+  useEffect(() => { void cargarCierresRuta(); }, [cargarCierresRuta]);
+  useEffect(() => { void cargarReconteosRuta(); }, [cargarReconteosRuta]);
   useEffect(() => { void cargarOrdenesCarga(); }, [cargarOrdenesCarga]);
 
   const nombreGranja = (carga: Pick<Carga, 'nombreGranja'>) => carga.nombreGranja || 'Granja';
@@ -380,6 +452,71 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
     } finally {
       setProcesandoRetorno(null);
     }
+  };
+
+  const recibirCierreRuta = async (cierre: CierreRutaPendiente) => {
+    const cantidades = conteosCierreRuta[cierre.guiaId] || {};
+    const conteoPorProducto = cierre.productos.map(item => ({
+      producto: item.producto,
+      cantidad: Number(cantidades[item.producto]),
+      motivoDiferencia: motivosCierreRuta[cierre.guiaId]?.[item.producto] || '',
+    }));
+    if (conteoPorProducto.some(item => cantidades[item.producto] === '' || !Number.isFinite(item.cantidad) || item.cantidad < 0)) {
+      toast.error('Escriba el conteo físico de cada producto. Use 0 si no llegó producto.');
+      return;
+    }
+    setProcesandoCierreRuta(cierre.guiaId);
+    try {
+      const response = await fetch('/api/logistica/bodega/retorno/aceptar-sobrante', {
+        method: 'POST', headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({ guiaId: cierre.guiaId, responsable: currentUser.name || currentUser.id, conteoPorProducto }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok && data.diferenciaPendiente) {
+        toast.error('El conteo no coincide con el saldo del camión. La diferencia quedó registrada para reconteo y revisión.');
+        await Promise.all([cargarCierresRuta(), cargarReconteosRuta()]);
+        return;
+      }
+      if (!response.ok) throw new Error(data.error || 'No se pudo registrar la recepción de la ruta.');
+      const diferencias = data.controlCruzado?.diferencias?.length || 0;
+      toast.success(diferencias ? 'Recepción guardada. Administración revisará la diferencia con el reporte del vendedor.' : 'Conteo de Bodega guardado. La ruta ya puede conciliarse.');
+      await Promise.all([cargarCierresRuta(), cargarRetornos(), cargarReconteosRuta()]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo registrar la recepción.');
+    } finally { setProcesandoCierreRuta(null); }
+  };
+
+  const enviarReconteoRuta = async (item: RecuentoRutaPendiente) => {
+    const lineas = item.datos?.ultimoConteo?.lineas || [];
+    const conteoPorProducto = lineas.map(linea => ({ producto: linea.producto, cantidad: Number(conteosReconteoRuta[item.id]?.[linea.producto]), motivoDiferencia: motivosReconteoRuta[item.id]?.[linea.producto] || '' }));
+    if (!lineas.length || conteoPorProducto.some(linea => conteosReconteoRuta[item.id]?.[linea.producto] === '' || !Number.isFinite(linea.cantidad) || linea.cantidad < 0)) {
+      toast.error('Escriba el nuevo conteo de cada producto. Use 0 si no llegó producto.');
+      return;
+    }
+    setProcesandoCierreRuta(item.id);
+    try {
+      const response = await fetch(`/api/logistica/bodega/reconteos/${item.id}`, {
+        method: 'POST', headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({ responsable: currentUser.name || currentUser.id, conteoPorProducto }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'No se pudo registrar el reconteo independiente.');
+      if (data.conforme) {
+        const recepcion = await fetch('/api/logistica/bodega/retorno/aceptar-sobrante', {
+          method: 'POST', headers: sessionHeaders(currentUser.id, true),
+          body: JSON.stringify({ guiaId: item.datos.guiaId || item.referenciaId, responsable: currentUser.name || currentUser.id,
+            conteoPorProducto: conteoPorProducto.map(linea => ({ ...linea, motivoDiferencia: '' })) }),
+        });
+        const recepcionData = await recepcion.json().catch(() => ({}));
+        if (!recepcion.ok) throw new Error(recepcionData.error || 'El reconteo coincidió, pero no se pudo completar la recepción. Inténtelo de nuevo.');
+        toast.success('Reconteo confirmado y devolución recibida en Bodega.');
+      } else {
+        toast.error('El segundo conteo confirma una diferencia. Administración debe revisarla antes del cierre.');
+      }
+      await Promise.all([cargarCierresRuta(), cargarRetornos(), cargarReconteosRuta()]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo registrar el reconteo.');
+    } finally { setProcesandoCierreRuta(null); }
   };
 
   const agregarEscan = async (codigoRaw: string) => {
@@ -761,22 +898,83 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   };
 
   const renderRetornos = () => {
-    if (cargandoRetornos) return <BloqueCarga className="py-16" />;
-    if (errorRetornos) return (
+    if (cargandoRetornos || cargandoCierresRuta || cargandoReconteosRuta) return <BloqueCarga className="py-16" />;
+    if (errorRetornos || errorCierresRuta || errorReconteosRuta) return (
       <div role="alert" className="rounded-2xl p-5 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-danger)' }}>
         <p className="font-bold" style={{ color: 'var(--text-primary)' }}>No se cargaron las devoluciones</p>
-        <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{errorRetornos}</p>
-        <button type="button" onClick={() => void cargarRetornos()} className="mt-4 min-h-12 w-full rounded-xl px-4 font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>Intentar de nuevo</button>
+        <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>{errorRetornos || errorCierresRuta || errorReconteosRuta}</p>
+        <button type="button" onClick={() => void Promise.all([cargarRetornos(), cargarCierresRuta(), cargarReconteosRuta()])} className="mt-4 min-h-12 w-full rounded-xl px-4 font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>Intentar de nuevo</button>
       </div>
     );
-    if (!retornosPendientes.length) return (
+    if (!retornosPendientes.length && !cierresRutaPendientes.length && !reconteosRutaPendientes.length) return (
       <div className="rounded-2xl px-5 py-10 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
         <Check className="mx-auto mb-3 h-8 w-8" style={{ color: 'var(--status-success)' }} />
-        <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>No hay devoluciones pendientes</p>
-        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>Las devoluciones de las rutas aparecerán aquí para su conteo.</p>
+        <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>No hay rutas ni devoluciones por recibir</p>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>Las rutas cerradas por el vendedor aparecerán aquí para contar la devolución.</p>
       </div>
     );
-    return <div className="space-y-3">{retornosPendientes.map(retorno => {
+    return <div className="space-y-3">
+      {reconteosRutaPendientes.map(item => {
+        const lineas = item.datos?.ultimoConteo?.lineas || [];
+        const solicitadoPorAdministracion = item.estado === 'RecuentoRequerido';
+        return <article key={`reconteo-${item.id}`} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-warning)' }}>
+          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Verificación de conteo · Guía {item.datos.guiaId || item.referenciaId}</p>
+          <h3 className="mt-1 font-extrabold" style={{ color: 'var(--text-primary)' }}>{solicitadoPorAdministracion ? 'Administración solicita otro conteo' : 'Reconteo independiente'}</h3>
+          <>
+            <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>Una persona distinta debe volver a contar. No se muestran las cantidades anteriores para mantener la verificación independiente.</p>
+            <div className="mt-3 space-y-3">{lineas.map(linea => <label key={linea.producto} className="block rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+              <span className="mb-2 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{linea.producto} · {linea.unidad}</span>
+              <input type="number" min="0" step={linea.unidad === 'kg' ? '0.01' : '1'} inputMode={linea.unidad === 'kg' ? 'decimal' : 'numeric'}
+                value={conteosReconteoRuta[item.id]?.[linea.producto] ?? ''}
+                onChange={event => setConteosReconteoRuta(prev => ({ ...prev, [item.id]: { ...prev[item.id], [linea.producto]: event.target.value } }))}
+                placeholder={`Nuevo conteo (${linea.unidad})`} className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none"
+                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
+              <input type="text" value={motivosReconteoRuta[item.id]?.[linea.producto] || ''}
+                onChange={event => setMotivosReconteoRuta(prev => ({ ...prev, [item.id]: { ...prev[item.id], [linea.producto]: event.target.value } }))}
+                placeholder="Motivo si el conteo no coincide" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
+                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }} />
+            </label>)}</div>
+            <button type="button" disabled={procesandoCierreRuta === item.id} onClick={() => void enviarReconteoRuta(item)}
+              className="mt-4 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+              {procesandoCierreRuta === item.id ? <SpinnerConTexto>Guardando reconteo…</SpinnerConTexto> : 'Guardar reconteo'}
+            </button>
+          </>
+        </article>;
+      })}
+      {cierresRutaPendientes.map(cierre => <article key={`cierre-${cierre.guiaId}`} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Recepción de ruta · {cierre.consecutivo}</p>
+            <h3 className="mt-1 font-extrabold" style={{ color: 'var(--text-primary)' }}>{cierre.rutaNombre}</h3>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{cierre.camionNombre}</p>
+          </div>
+          <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Por contar</span>
+        </div>
+        <div className="mt-4 rounded-xl px-3 py-2 text-sm" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
+          Cuenta lo que llegó físicamente. El reporte del vendedor se compara después de guardar tu conteo.
+        </div>
+        <div className="mt-3 space-y-3">
+          {cierre.productos.map(item => {
+            const valor = conteosCierreRuta[cierre.guiaId]?.[item.producto] ?? '';
+            return <div key={item.producto} className="rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+              <label htmlFor={`cierre-${cierre.guiaId}-${item.producto}`} className="mb-2 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{item.producto} · {item.unidad}</label>
+              <input id={`cierre-${cierre.guiaId}-${item.producto}`} type="number" min="0" step={item.unidad === 'kg' ? '0.01' : '1'} inputMode={item.unidad === 'kg' ? 'decimal' : 'numeric'} value={valor}
+                onChange={event => setConteosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
+                placeholder={`Cantidad recibida (${item.unidad})`} className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none"
+                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
+              <input type="text" value={motivosCierreRuta[cierre.guiaId]?.[item.producto] || ''}
+                onChange={event => setMotivosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
+                placeholder="Motivo si el conteo no coincide con el saldo del sistema" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
+                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }} />
+            </div>;
+          })}
+        </div>
+        <button type="button" disabled={Boolean(procesandoCierreRuta)} onClick={() => void recibirCierreRuta(cierre)}
+          className="mt-4 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+          {procesandoCierreRuta === cierre.guiaId ? <SpinnerConTexto>Guardando conteo…</SpinnerConTexto> : 'Guardar conteo y recibir en Bodega'}
+        </button>
+      </article>)}
+      {retornosPendientes.map(retorno => {
       const unidad = retorno.unidad || 'kg';
       const pendiente = Math.max(0, Number(retorno.cantidadPendiente) || 0);
       const aceptado = Number(retorno.cantidadAceptada) || 0;
@@ -825,7 +1023,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
           Marcar como no conforme
         </button>
       </article>;
-    })}</div>;
+      })}</div>;
   };
 
   const renderOrdenesRuta = () => {
@@ -911,16 +1109,16 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
             style={{ background: vistaTrabajo === 'rutas' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
             <span>Despacho</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{ordenesCarga.length} {ordenesCarga.length === 1 ? 'pendiente' : 'pendientes'}</span>
           </button>
-          <button type="button" aria-label={`Devolución de ruta, ${retornosPendientes.length} ${retornosPendientes.length === 1 ? 'pendiente' : 'pendientes'}`} aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
+          <button type="button" aria-label={`Devoluciones de ruta, ${retornosPendientes.length + cierresRutaPendientes.length + reconteosRutaPendientes.length} pendientes`} aria-pressed={vistaTrabajo === 'retornos'} onClick={() => setVistaTrabajo('retornos')} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs sm:text-sm font-bold leading-tight"
             style={{ background: vistaTrabajo === 'retornos' ? 'var(--bg-card)' : 'transparent', color: 'var(--text-primary)' }}>
-            <span>Devolución</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{retornosPendientes.length} {retornosPendientes.length === 1 ? 'pendiente' : 'pendientes'}</span>
+            <span>Devolución</span><span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--text-muted)' }}>{retornosPendientes.length + cierresRutaPendientes.length + reconteosRutaPendientes.length} pendientes</span>
           </button>
         </div>
 
         <div className="mb-4 rounded-xl px-4 py-3 text-sm" role="status" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
           {vistaTrabajo === 'cargas' && <><strong>Recepción de granja.</strong> Registra los huevos que llegaron; al confirmar, se suman al inventario de Bodega.</>}
           {vistaTrabajo === 'rutas' && <><strong>Despacho a ruta.</strong> Carga el camión con los productos asignados; al confirmar, salen de Bodega y pasan al inventario del camión.</>}
-          {vistaTrabajo === 'retornos' && <><strong>La ruta viene asociada a la guía.</strong> Revisa la ruta y el camión antes de contar; los kilos aceptados vuelven al inventario de Bodega.</>}
+        {vistaTrabajo === 'retornos' && <><strong>Cuenta primero; el sistema compara después.</strong> El vendedor ya envió su declaración. Registra lo que llegó físicamente antes de consultar las diferencias.</>}
         </div>
 
         {vistaTrabajo === 'rutas' ? renderOrdenesRuta() : vistaTrabajo === 'retornos' ? renderRetornos() : errorCarga && !cargando ? (

@@ -13,15 +13,26 @@ export default function Alimento({ currentUser }: Props) {
   const [consumos, setConsumos] = useState<ConsumoAlimento[]>([]);
   const [alertas, setAlertas] = useState<any>(null);
   const [galerones, setGalerones] = useState<any[]>([]);
+  const [granjas, setGranjas] = useState<any[]>([]);
   const [lotesAves, setLotesAves] = useState<any[]>([]);
   const [integridad, setIntegridad] = useState<any>(null);
   const [conteos, setConteos] = useState<any[]>([]);
   const [transferencias, setTransferencias] = useState<any[]>([]);
+  const [auditoriaAlimento, setAuditoriaAlimento] = useState<any[]>([]);
   const [tiposAlimento, setTiposAlimento] = useState<TipoAlimento[]>([]);
+  // El rol principal determina el alcance; una cuenta de Comercial no obtiene
+  // funciones administrativas por un rol extra mal configurado.
+  const isAdmin = currentUser.role === 'Admin';
   const [mostrarConteo, setMostrarConteo] = useState(false);
   const [mostrarTransferencia, setMostrarTransferencia] = useState(false);
+  const [mostrarRecepcion, setMostrarRecepcion] = useState(false);
+  const [mostrarAsignacion, setMostrarAsignacion] = useState(false);
+  const [mostrarAjuste, setMostrarAjuste] = useState(false);
   const [formConteo, setFormConteo] = useState({ inventarioAlimentoId: '', cantidadFisica: '', responsable: '', observaciones: '' });
   const [formTransferencia, setFormTransferencia] = useState({ inventarioAlimentoId: '', ubicacionDestino: '', responsable: '', observaciones: '' });
+  const [formRecepcion, setFormRecepcion] = useState({ granjaId: '', tipoAlimento: '', cantidadSacos: '', proveedor: '', referencia: '', observaciones: '' });
+  const [formAsignacion, setFormAsignacion] = useState({ granjaId: '', inventarioAlimentoId: '', galeronId: '', cantidad: '' });
+  const [formAjuste, setFormAjuste] = useState({ inventarioAlimentoId: '', cantidadFisica: '', responsable: currentUser.name || '', observaciones: '', motivoAjuste: '' });
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -42,9 +53,10 @@ export default function Alimento({ currentUser }: Props) {
     setLoadError('');
     try {
       const headers = sessionHeaders(currentUser.id);
-      const [iRes, cRes, aRes, gRes, lRes, f3Res, conteosRes, transferenciasRes, tiposRes] = await Promise.all([
+      const [iRes, cRes, aRes, gRes, lRes, f3Res, conteosRes, transferenciasRes, tiposRes, granjasRes, auditoriaRes] = await Promise.all([
         fetch('/api/alimento', { headers }), fetch('/api/alimento/consumo', { headers }), fetch('/api/alimento/alertas', { headers }),
-        fetch('/api/galerones', { headers }), fetch('/api/lotes', { headers }), fetch('/api/alimento/f3-integridad', { headers }), fetch('/api/alimento/conteos', { headers }), fetch('/api/alimento/transferencias', { headers }), fetch('/api/alimento/tipos', { headers })
+        fetch('/api/galerones', { headers }), fetch('/api/lotes', { headers }), fetch('/api/alimento/f3-integridad', { headers }), fetch('/api/alimento/conteos', { headers }), fetch('/api/alimento/transferencias', { headers }), fetch('/api/alimento/tipos', { headers }),
+        fetch('/api/granjas', { headers }), fetch('/api/alimento/auditoria', { headers })
       ]);
       const responses = [iRes, cRes, aRes];
       const failed = responses.find(r => !r.ok);
@@ -61,10 +73,12 @@ export default function Alimento({ currentUser }: Props) {
       setConsumos(Array.isArray(consumosData) ? consumosData : []);
       setAlertas(alertasData && typeof alertasData === 'object' ? alertasData : {});
       if (gRes.ok) setGalerones(await gRes.json());
+      if (granjasRes.ok) setGranjas(await granjasRes.json());
       if (lRes.ok) setLotesAves(await lRes.json());
       if (f3Res.ok) setIntegridad(await f3Res.json());
       if (conteosRes.ok) { const rows = await conteosRes.json(); setConteos(Array.isArray(rows) ? rows : []); }
       if (transferenciasRes.ok) { const rows = await transferenciasRes.json(); setTransferencias(Array.isArray(rows) ? rows : []); }
+      if (auditoriaRes.ok) { const rows = await auditoriaRes.json(); setAuditoriaAlimento(Array.isArray(rows) ? rows : []); }
     } catch (e: any) { const message = e?.message || 'No se pudieron cargar los datos de alimento.'; setLoadError(message); toast.error(message); }
     setLoading(false);
   };
@@ -85,6 +99,71 @@ export default function Alimento({ currentUser }: Props) {
       setFormInv({ tipoAlimento: tiposAlimento[0]?.nombre || '', proveedor: '', loteAlimento: '', siloUbicacion: 'Silo 1', cantidadRecibida: 0, unidad: 'kg', responsable: '', galeronAsociado: '', loteAvesAsociado: '', referenciaDocumentoOrigen: '', fechaDocumentoOrigen: '', montoDocumentoOrigen: '', monedaDocumentoOrigen: 'CRC' });
       cargar();
     } catch (e: any) { toast.error(e.message); }
+    setLoading(false);
+  };
+
+  const registrarRecepcion = async () => {
+    if (!isAdmin || !formRecepcion.granjaId || !formRecepcion.tipoAlimento || !Number.isSafeInteger(Number(formRecepcion.cantidadSacos)) || Number(formRecepcion.cantidadSacos) <= 0) {
+      toast.error('Seleccione granja y alimento, e indique sacos completos.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch('/api/alimento/recepciones', {
+        method: 'POST', headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({ ...formRecepcion, cantidadSacos: Number(formRecepcion.cantidadSacos) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudo registrar la recepción.');
+      toast.success('Recepción registrada en el stock común.');
+      setFormRecepcion({ granjaId: '', tipoAlimento: tiposAlimento[0]?.nombre || '', cantidadSacos: '', proveedor: '', referencia: '', observaciones: '' });
+      setMostrarRecepcion(false);
+      await cargar();
+    } catch (error: any) { toast.error(error.message || 'No se pudo registrar la recepción.'); }
+    setLoading(false);
+  };
+
+  const asignarAlimento = async () => {
+    const lote = inventario.find(item => item.id === formAsignacion.inventarioAlimentoId);
+    const cantidad = Number(formAsignacion.cantidad);
+    if (!isAdmin || !lote || !formAsignacion.granjaId || !formAsignacion.galeronId || !Number.isFinite(cantidad) || cantidad <= 0 || cantidad > Number(lote.cantidadActual)) {
+      toast.error('Seleccione granja, alimento y galerón; revise que la cantidad no supere el saldo.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch('/api/alimento/asignaciones', {
+        method: 'POST', headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({ ...formAsignacion, cantidad, unidad: lote.unidad }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudo asignar el alimento.');
+      toast.success(`${data.cantidad} ${data.unidad} asignados a ${data.galeron}.`);
+      setFormAsignacion({ granjaId: '', inventarioAlimentoId: '', galeronId: '', cantidad: '' });
+      setMostrarAsignacion(false);
+      await cargar();
+    } catch (error: any) { toast.error(error.message || 'No se pudo asignar el alimento.'); }
+    setLoading(false);
+  };
+
+  const aplicarAjusteFisico = async () => {
+    if (!isAdmin || !formAjuste.inventarioAlimentoId || formAjuste.cantidadFisica === '' || !formAjuste.responsable.trim() || !formAjuste.observaciones.trim() || !formAjuste.motivoAjuste.trim()) {
+      toast.error('Complete lote, cantidad física, responsable, observación y motivo del ajuste.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch('/api/alimento/conteos', {
+        method: 'POST', headers: sessionHeaders(currentUser.id, true),
+        body: JSON.stringify({ ...formAjuste, cantidadFisica: Number(formAjuste.cantidadFisica), aplicarAjuste: true }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudo aplicar el ajuste.');
+      toast.success(data.ajusteAplicado ? `Saldo ajustado por ${data.diferencia} ${data.unidad}; quedó auditado.` : 'El conteo coincide; no fue necesario ajustar el saldo.');
+      setFormAjuste({ inventarioAlimentoId: '', cantidadFisica: '', responsable: currentUser.name || '', observaciones: '', motivoAjuste: '' });
+      setMostrarAjuste(false);
+      await cargar();
+    } catch (error: any) { toast.error(error.message || 'No se pudo aplicar el ajuste.'); }
     setLoading(false);
   };
 
@@ -154,11 +233,16 @@ export default function Alimento({ currentUser }: Props) {
             <p className="text-sm text-neutral-500 dark:text-neutral-400">Inventario, consumo y silos</p>
           </div>
         </div>
-        <div className="flex space-x-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <button onClick={cargar} className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-700 text-neutral-500 dark:text-neutral-400"><RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} /></button>
-          <button onClick={() => setIsCreating(true)} className="flex items-center space-x-2 text-white px-4 py-2 rounded-lg text-sm font-bold" style={{ background: 'var(--brand-secondary)' }}>
-            <Plus className="w-4 h-4" /><span>Nuevo Ingreso</span>
-          </button>
+          {isAdmin && <>
+            <button onClick={() => { setFormRecepcion(prev => ({ ...prev, tipoAlimento: prev.tipoAlimento || tiposAlimento[0]?.nombre || '', granjaId: prev.granjaId || granjas[0]?.id || '' })); setMostrarRecepcion(true); }} className="flex items-center space-x-2 text-white px-3 py-2 rounded-lg text-sm font-bold" style={{ background: 'var(--brand-primary)' }}><Plus className="w-4 h-4" /><span>Registrar recepción</span></button>
+            <button onClick={() => { setFormAsignacion(prev => ({ ...prev, granjaId: prev.granjaId || granjas[0]?.id || '' })); setMostrarAsignacion(true); }} className="flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-bold border border-neutral-300 dark:border-neutral-600"><Package className="w-4 h-4" /><span>Asignar a galerón</span></button>
+            <button onClick={() => setMostrarAjuste(true)} className="flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-bold border border-amber-300 text-amber-900 dark:text-amber-200"><CheckCircle className="w-4 h-4" /><span>Ajuste por conteo</span></button>
+          </>}
+          {isAdmin && <button onClick={() => setIsCreating(true)} className="flex items-center space-x-2 text-white px-4 py-2 rounded-lg text-sm font-bold" style={{ background: 'var(--brand-secondary)' }}>
+            <Plus className="w-4 h-4" /><span>Ingreso manual</span>
+          </button>}
           <button onClick={() => setIsConsumo(true)} className="flex items-center space-x-2 text-white px-4 py-2 rounded-lg text-sm font-bold" style={{ background: 'var(--brand-primary)' }}>
             <TrendingDown className="w-4 h-4" /><span>Registrar Consumo</span>
           </button>
@@ -215,6 +299,37 @@ export default function Alimento({ currentUser }: Props) {
           </table>
           {inventario.length === 0 && <p className="p-6 text-center text-neutral-400 dark:text-neutral-500">Sin inventario de alimento</p>}
         </div>
+        {isAdmin && <details className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-800">
+          <summary className="cursor-pointer font-bold">Auditoría y trazabilidad ({auditoriaAlimento.length})</summary>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">Ingresos, asignaciones, consumos, mermas, conteos y ajustes quedan registrados con usuario, fecha y saldo anterior/posterior.</p>
+          {auditoriaAlimento.length ? <div className="mt-4 max-h-[28rem] space-y-2 overflow-y-auto">
+            {auditoriaAlimento.slice(0, 100).map(row => {
+              const item = inventario.find(i => i.id === row.referenciaId || i.id === row.despues?.inventarioAlimentoId);
+              const before = row.antes && typeof row.antes === 'object' ? row.antes : {};
+              const after = row.despues && typeof row.despues === 'object' ? row.despues : {};
+              const balanceBefore = before.saldo ?? before.cantidadSistema ?? before.cantidadActual;
+              const balanceAfter = after.saldo ?? after.saldoDespues ?? after.cantidadFisica ?? after.cantidadActual ?? after.cantidadSacos;
+              return <details key={row.id} className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700">
+                <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="font-semibold">{row.accion} · {after.alimento || after.tipoAlimento || item?.tipoAlimento || row.modulo}</span>
+                  <span className="text-xs text-neutral-500">{row.fecha ? new Date(row.fecha).toLocaleString() : 'Fecha no disponible'} · {row.usuarioId || 'Usuario no identificado'}</span>
+                </summary>
+                <div className="mt-2 grid gap-1 text-xs text-neutral-600 dark:text-neutral-300 sm:grid-cols-2">
+                  <span>Módulo: {row.modulo}</span>
+                  {row.referenciaId && <span>Referencia: {row.referenciaId}</span>}
+                  {balanceBefore !== undefined && <span>Antes: {Number(balanceBefore).toLocaleString()} {before.unidad || after.unidad || ''}</span>}
+                  {balanceAfter !== undefined && <span>Después: {Number(balanceAfter).toLocaleString()} {after.unidad || before.unidad || ''}</span>}
+                  {row.motivo && <span className="sm:col-span-2">Motivo: {row.motivo}</span>}
+                </div>
+                <details className="mt-2 text-xs">
+                  <summary className="cursor-pointer text-neutral-500">Ver datos completos del cambio</summary>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2"><pre className="overflow-auto rounded bg-neutral-50 p-2 dark:bg-neutral-900">{JSON.stringify(row.antes, null, 2) || 'Sin saldo anterior'}</pre><pre className="overflow-auto rounded bg-neutral-50 p-2 dark:bg-neutral-900">{JSON.stringify(row.despues, null, 2) || 'Sin saldo posterior'}</pre></div>
+                </details>
+              </details>;
+            })}
+          </div> : <p className="mt-3 text-sm text-neutral-500">Aún no hay movimientos auditados de alimento.</p>}
+          {auditoriaAlimento.length > 100 && <p className="mt-2 text-xs text-neutral-500">Se muestran los 100 movimientos más recientes.</p>}
+        </details>}
         </>
       )}
 
@@ -255,6 +370,56 @@ export default function Alimento({ currentUser }: Props) {
               <p className="font-bold text-green-800 dark:text-green-300">Todos los silos con stock suficiente</p>
             </div>
           )}
+        </div>
+      )}
+
+      {mostrarRecepcion && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="recepcion-alimento-admin-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:bg-neutral-800">
+            <div className="mb-4 flex items-center justify-between"><h3 id="recepcion-alimento-admin-title" className="text-lg font-bold">Registrar recepción de alimento</h3><button type="button" aria-label="Cerrar" onClick={() => setMostrarRecepcion(false)}><X className="h-5 w-5" /></button></div>
+            <p className="mb-4 text-sm text-neutral-500">La recepción queda en el stock común con fecha, usuario y referencia de compra.</p>
+            <div className="space-y-3">
+              <label className="block text-sm font-semibold">Granja<select value={formRecepcion.granjaId} onChange={e => setFormRecepcion({ ...formRecepcion, granjaId: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700"><option value="">Seleccione granja</option>{granjas.filter(g => g.estado !== 'Archivado').map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}</select></label>
+              <label className="block text-sm font-semibold">Tipo de alimento<select value={formRecepcion.tipoAlimento} onChange={e => setFormRecepcion({ ...formRecepcion, tipoAlimento: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700"><option value="">Seleccione alimento</option>{tiposAlimento.map(t => <option key={t.id} value={t.nombre}>{t.nombre}</option>)}</select></label>
+              <label className="block text-sm font-semibold">Sacos recibidos<input type="number" min="1" step="1" inputMode="numeric" value={formRecepcion.cantidadSacos} onChange={e => setFormRecepcion({ ...formRecepcion, cantidadSacos: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <label className="block text-sm font-semibold">Proveedor<input value={formRecepcion.proveedor} onChange={e => setFormRecepcion({ ...formRecepcion, proveedor: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <label className="block text-sm font-semibold">Factura o referencia<input value={formRecepcion.referencia} onChange={e => setFormRecepcion({ ...formRecepcion, referencia: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <label className="block text-sm font-semibold">Observaciones<textarea value={formRecepcion.observaciones} onChange={e => setFormRecepcion({ ...formRecepcion, observaciones: e.target.value })} rows={2} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <button type="button" disabled={loading || !formRecepcion.granjaId || !formRecepcion.tipoAlimento || !Number.isSafeInteger(Number(formRecepcion.cantidadSacos)) || Number(formRecepcion.cantidadSacos) <= 0} onClick={registrarRecepcion} className="w-full rounded-lg py-3 font-bold text-white disabled:opacity-50" style={{ background: 'var(--brand-primary)' }}>{loading ? 'Guardando…' : 'Guardar recepción'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {mostrarAsignacion && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="asignacion-alimento-admin-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:bg-neutral-800">
+            <div className="mb-4 flex items-center justify-between"><h3 id="asignacion-alimento-admin-title" className="text-lg font-bold">Asignar alimento a un galerón</h3><button type="button" aria-label="Cerrar" onClick={() => setMostrarAsignacion(false)}><X className="h-5 w-5" /></button></div>
+            <div className="space-y-3">
+              <label className="block text-sm font-semibold">Granja<select value={formAsignacion.granjaId} onChange={e => setFormAsignacion({ ...formAsignacion, granjaId: e.target.value, inventarioAlimentoId: '', galeronId: '' })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700"><option value="">Seleccione granja</option>{granjas.filter(g => g.estado !== 'Archivado').map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}</select></label>
+              <label className="block text-sm font-semibold">Alimento disponible<select value={formAsignacion.inventarioAlimentoId} onChange={e => setFormAsignacion({ ...formAsignacion, inventarioAlimentoId: e.target.value, cantidad: '' })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700"><option value="">Seleccione lote</option>{inventario.filter(i => i.estado === 'Activo' && !i.galeronAsociado && Number(i.cantidadActual) > 0 && (!i.granjaId || i.granjaId === formAsignacion.granjaId)).map(i => <option key={i.id} value={i.id}>{i.tipoAlimento} · {i.loteAlimento || 'sin lote'} · {i.cantidadActual} {i.unidad}</option>)}</select></label>
+              <label className="block text-sm font-semibold">Galerón<select value={formAsignacion.galeronId} onChange={e => setFormAsignacion({ ...formAsignacion, galeronId: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700"><option value="">Seleccione galerón</option>{galerones.filter(g => g.granjaId === formAsignacion.granjaId && g.estado !== 'Archivado').map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}</select></label>
+              <label className="block text-sm font-semibold">Cantidad ({inventario.find(i => i.id === formAsignacion.inventarioAlimentoId)?.unidad || 'sacos'})<input type="number" min="0.001" step={inventario.find(i => i.id === formAsignacion.inventarioAlimentoId)?.unidad === 'sacos' ? '1' : '0.001'} value={formAsignacion.cantidad} onChange={e => setFormAsignacion({ ...formAsignacion, cantidad: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <button type="button" disabled={loading || !formAsignacion.granjaId || !formAsignacion.inventarioAlimentoId || !formAsignacion.galeronId || !formAsignacion.cantidad} onClick={asignarAlimento} className="w-full rounded-lg py-3 font-bold text-white disabled:opacity-50" style={{ background: 'var(--brand-primary)' }}>{loading ? 'Guardando…' : 'Confirmar asignación'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {mostrarAjuste && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="ajuste-alimento-admin-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:bg-neutral-800">
+            <div className="mb-4 flex items-center justify-between"><h3 id="ajuste-alimento-admin-title" className="text-lg font-bold">Ajustar según conteo físico</h3><button type="button" aria-label="Cerrar" onClick={() => setMostrarAjuste(false)}><X className="h-5 w-5" /></button></div>
+            <p className="mb-4 text-sm text-neutral-500">El saldo solo cambiará después de guardar la cantidad contada y el motivo. El sistema conservará el antes y el después.</p>
+            <div className="space-y-3">
+              <label className="block text-sm font-semibold">Lote<select value={formAjuste.inventarioAlimentoId} onChange={e => setFormAjuste({ ...formAjuste, inventarioAlimentoId: e.target.value, cantidadFisica: '' })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700"><option value="">Seleccione lote</option>{inventario.filter(i => i.estado === 'Activo').map(i => <option key={i.id} value={i.id}>{i.tipoAlimento} · {i.loteAlimento || 'sin lote'} · {i.siloUbicacion} · {i.cantidadActual} {i.unidad}</option>)}</select></label>
+              <label className="block text-sm font-semibold">Cantidad contada ({inventario.find(i => i.id === formAjuste.inventarioAlimentoId)?.unidad || 'unidad'})<input type="number" min="0" step={inventario.find(i => i.id === formAjuste.inventarioAlimentoId)?.unidad === 'sacos' ? '1' : '0.001'} value={formAjuste.cantidadFisica} onChange={e => setFormAjuste({ ...formAjuste, cantidadFisica: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <label className="block text-sm font-semibold">Responsable del conteo<input value={formAjuste.responsable} onChange={e => setFormAjuste({ ...formAjuste, responsable: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <label className="block text-sm font-semibold">Observación del conteo<input value={formAjuste.observaciones} onChange={e => setFormAjuste({ ...formAjuste, observaciones: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <label className="block text-sm font-semibold">Motivo del ajuste<input value={formAjuste.motivoAjuste} onChange={e => setFormAjuste({ ...formAjuste, motivoAjuste: e.target.value })} className="mt-1 w-full rounded-lg border p-3 dark:bg-neutral-700" /></label>
+              <button type="button" disabled={loading || !formAjuste.inventarioAlimentoId || formAjuste.cantidadFisica === '' || !formAjuste.responsable.trim() || !formAjuste.observaciones.trim() || !formAjuste.motivoAjuste.trim()} onClick={aplicarAjusteFisico} className="w-full rounded-lg bg-amber-700 py-3 font-bold text-white disabled:opacity-50">{loading ? 'Guardando…' : 'Guardar conteo y ajuste auditado'}</button>
+            </div>
+          </section>
         </div>
       )}
 

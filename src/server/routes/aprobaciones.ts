@@ -84,6 +84,10 @@ export function registrarRutasAprobaciones(app: any, db: any, deps: { requirePer
         if (aprobacionPrev.tipo === 'DiferenciaConteoBodega' && estado === 'Rechazado') {
           updateData.estado = 'RecuentoRequerido';
           updateData.motivoRechazo = String(motivoRechazo || '').trim() || 'Administración solicitó un nuevo conteo independiente.';
+          const cierreRuta = await tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, aprobacionPrev.referenciaId) });
+          if (cierreRuta?.recepcionInventarioJson) {
+            await tx.update(cierres_caja_ruta).set({ recepcionInventarioJson: null, recibidoPor: null, recibidoEn: null }).where(eq(cierres_caja_ruta.id, cierreRuta.id));
+          }
         }
         if (aprobacionPrev.tipo === 'DiferenciaConteoBodega') {
           const datos = JSON.parse(aprobacionPrev.datos || '{}');
@@ -131,6 +135,16 @@ export function registrarRutasAprobaciones(app: any, db: any, deps: { requirePer
                   JSON.stringify({ producto: linea.producto, cantidadEtiquetaPreservada: Number(etiqueta.cantidad), cantidadSistema: sistema, primerConteo: Number(linea.cantidadContada), segundoConteo: contado, diferenciaAprobada: delta, motivoPrimerConteo: linea.motivo || null, motivoReconteo: linea.motivoReconteo || null }));
               }
               ajusteConteoAplicado.push({ producto: linea.producto, unidad: linea.unidad || 'cartones', cantidadSistema: sistema, cantidadContada: contado, diferenciaFirmada: delta });
+            }
+            const cierreRuta = await tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guia.id) });
+            if (cierreRuta?.recepcionInventarioJson) {
+              let recepcion: any = {};
+              try { recepcion = JSON.parse(cierreRuta.recepcionInventarioJson); } catch { recepcion = {}; }
+              recepcion.estado = 'En cuarentena';
+              recepcion.aprobadoPor = aprobadoPor;
+              recepcion.aprobadoEn = ahora;
+              recepcion.motivoResolucion = String(motivoRechazo || '').trim() || 'Conteo aprobado; producto retenido en cuarentena.';
+              await tx.update(cierres_caja_ruta).set({ recepcionInventarioJson: JSON.stringify(recepcion) }).where(eq(cierres_caja_ruta.id, cierreRuta.id));
             }
           } else {
             await tx.update(schema.inventario_cuarentena).set({ estado: 'PendienteRevision' }).where(eq(schema.inventario_cuarentena.aprobacionId, aprobacionPrev.id));

@@ -59,7 +59,8 @@ const ok = (json: unknown) => ({
 
 /** Sustituye `fetch` por un router de URL a respuesta. */
 const mockFetch = (rutas: Record<string, unknown>) => {
-  const fetchMock = vi.fn(async (url: string) => {
+  const fetchMock = vi.fn(async (...args: [string, RequestInit?]) => {
+    const [url] = args;
     const u = String(url);
     for (const [prefijo, cuerpo] of Object.entries(rutas)) {
       if (u.includes(prefijo)) return ok(cuerpo);
@@ -184,7 +185,7 @@ describe('Resumen del día', () => {
     await waitFor(() => expect(screen.getByText(/503/)).toBeTruthy());
     await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => {
-      const llamadasResumen = fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/dashboard/enterprise'));
+      const llamadasResumen = fetchMock.mock.calls.filter(call => String((call as unknown as [string])[0]).includes('/api/dashboard/enterprise'));
       expect(llamadasResumen).toHaveLength(2);
     });
   });
@@ -193,7 +194,7 @@ describe('Resumen del día', () => {
     const fetchMock = mockFetch({ '/api/dashboard/enterprise': EMPRESA });
     render(<ResumenDelDia currentUser={USUARIO} />);
     await waitFor(() => expect(screen.getByTestId('operaciones-resumen')).toBeTruthy());
-    const llamadas = fetchMock.mock.calls.filter(c => String(c[0]).includes('/api/dashboard/enterprise'));
+    const llamadas = fetchMock.mock.calls.filter(c => String((c as unknown as [string])[0]).includes('/api/dashboard/enterprise'));
     expect(llamadas).toHaveLength(1);
   });
 });

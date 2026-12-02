@@ -248,6 +248,7 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
   const [inventarioCuarentena, setInventarioCuarentena] = useState<any[]>([]);
   const [etiquetasReempaqueSeleccionadas, setEtiquetasReempaqueSeleccionadas] = useState<Record<string, string[]>>({});
   const [valoresReconteo, setValoresReconteo] = useState<Record<string, Record<string, string>>>({});
+  const [motivosReconteo, setMotivosReconteo] = useState<Record<string, Record<string, string>>>({});
   const [procesandoReconteo, setProcesandoReconteo] = useState<string | null>(null);
 
   // Control unificado · movimientos
@@ -319,8 +320,12 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
 
   const enviarReconteo = async (item: any) => {
     const datos = item.datos || {};
-    const lineas = datos.primerConteo?.lineas || [];
-    const conteoPorProducto = lineas.map((l: any) => ({ producto: l.producto, cantidad: Number(valoresReconteo[item.id]?.[l.producto] ?? l.cantidadContada) }));
+    const lineas = datos.ultimoConteo?.lineas || [];
+    const conteoPorProducto = lineas.map((l: any) => ({ producto: l.producto, cantidad: Number(valoresReconteo[item.id]?.[l.producto]), motivoDiferencia: motivosReconteo[item.id]?.[l.producto] || '' }));
+    if (!lineas.length || conteoPorProducto.some((linea: any) => valoresReconteo[item.id]?.[linea.producto] === undefined || valoresReconteo[item.id]?.[linea.producto] === '' || !Number.isFinite(linea.cantidad) || linea.cantidad < 0)) {
+      toast.error('Escriba el nuevo conteo de cada producto. Use 0 si no llegó producto.');
+      return;
+    }
     setProcesandoReconteo(item.id);
     try {
       const res = await fetch(`/api/logistica/bodega/reconteos/${item.id}`, {
@@ -1160,15 +1165,16 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
           <div className="space-y-3 border-t border-[var(--border-default)] p-4">
           {reconteosPendientes.map(item => {
             const datos = item.datos || {};
-            const ultimoConteo = (datos.reconteos || [datos.primerConteo]).filter(Boolean).slice(-1)[0];
-            const lineas = ultimoConteo?.lineas || [];
+            const lineas = datos.ultimoConteo?.lineas || [];
             return <article key={item.id} className="rounded-xl border border-orange-200 bg-white p-4 space-y-3">
-              <div><p className="font-bold text-neutral-900">Guía {datos.guiaId || item.referenciaId}</p><p className="text-xs text-neutral-600">Último conteo: {ultimoConteo?.responsable || 'Bodega'} · {formatFechaHora(ultimoConteo?.fecha)} · {item.estado === 'RecuentoRequerido' ? 'Administración pidió volver a contar' : 'Hace falta un segundo conteo'}</p></div>
+              <div><p className="font-bold text-neutral-900">Guía {datos.guiaId || item.referenciaId}</p><p className="text-xs text-neutral-600">{item.estado === 'RecuentoRequerido' ? 'Administración pidió volver a contar.' : 'Hace falta un segundo conteo independiente.'} Las cantidades anteriores no se muestran.</p></div>
               <div className="grid gap-3 sm:grid-cols-2">{lineas.map((l: any) => <label key={l.producto} className="text-xs font-bold text-neutral-700">{l.producto} · {l.unidad}
-                <span className="block font-normal text-neutral-500">Sistema {l.cantidadSistema} · conteo anterior {l.cantidadRecontada ?? l.cantidadContada}</span>
-                <input aria-label={`Reconteo ${l.producto} guía ${item.referenciaId}`} type="number" min="0" step="0.001" value={valoresReconteo[item.id]?.[l.producto] ?? String(l.cantidadContada)}
+                <input aria-label={`Reconteo ${l.producto} guía ${item.referenciaId}`} type="number" min="0" step={l.unidad === 'kg' ? '0.01' : '1'} value={valoresReconteo[item.id]?.[l.producto] ?? ''} placeholder={`Nuevo conteo (${l.unidad})`}
                   onChange={e => setValoresReconteo(prev => ({ ...prev, [item.id]: { ...(prev[item.id] || {}), [l.producto]: e.target.value } }))}
                   className="mt-1 min-h-11 w-full rounded-lg border border-neutral-300 px-3 text-base font-bold" />
+                <input aria-label={`Motivo de diferencia ${l.producto} guía ${item.referenciaId}`} type="text" value={motivosReconteo[item.id]?.[l.producto] || ''} placeholder="Motivo si no coincide"
+                  onChange={e => setMotivosReconteo(prev => ({ ...prev, [item.id]: { ...(prev[item.id] || {}), [l.producto]: e.target.value } }))}
+                  className="mt-1 min-h-10 w-full rounded-lg border border-neutral-300 px-3 text-sm" />
               </label>)}</div>
               <button type="button" disabled={procesandoReconteo === item.id} onClick={() => void enviarReconteo(item)} className="min-h-11 rounded-lg bg-orange-700 px-4 py-2 text-sm font-extrabold text-white disabled:opacity-50">{procesandoReconteo === item.id ? 'Guardando…' : 'Guardar reconteo independiente'}</button>
             </article>;

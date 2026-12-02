@@ -485,6 +485,16 @@ export async function initializeDatabase(client: any, dbInstance: any) {
     await client.execute("ALTER TABLE guias_despacho ADD COLUMN colchon_extra_json TEXT");
   }
 
+  // Declaración de cierre del vendedor y conteo físico separado de Bodega.
+  const cierreRutaCols = (await client.execute("PRAGMA table_info(cierres_caja_ruta)")).rows.map((r: any) => String(r.name));
+  const columnasControlCierreRuta: Array<[string, string]> = [
+    ['declaracion_inventario_json', 'TEXT'], ['declarada_por', 'TEXT'], ['declarada_en', 'TEXT'],
+    ['recepcion_inventario_json', 'TEXT'], ['recibido_por', 'TEXT'], ['recibido_en', 'TEXT'],
+  ];
+  for (const [nombre, tipo] of columnasControlCierreRuta) {
+    if (cierreRutaCols.length && !cierreRutaCols.includes(nombre)) await client.execute(`ALTER TABLE cierres_caja_ruta ADD COLUMN ${nombre} ${tipo}`);
+  }
+
   // Auto-migrate: campos para registrar la aceptación física de Bodega.
   // No se cambia el estado de retornos históricos: deben verificarse en UI.
   const retornoCols = (await client.execute("PRAGMA table_info(retornos_camion)")).rows.map((r: any) => r.name);

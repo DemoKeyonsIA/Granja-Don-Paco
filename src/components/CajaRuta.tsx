@@ -69,6 +69,7 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
   const [motivoMerma, setMotivoMerma] = useState('Quebrado Camión');
   const [cuadre, setCuadre] = useState<any>(null);
   const [efectivoContado, setEfectivoContado] = useState('');
+  const [devolucionCierre, setDevolucionCierre] = useState<Record<string, string>>({});
   const [pasoVenta, setPasoVenta] = useState(1);
   const [ventaWizardAbierto, setVentaWizardAbierto] = useState(false);
   const [tipoDocumentoRuta, setTipoDocumentoRuta] = useState<'Factura' | 'Tiquete' | 'Proforma'>('Factura');
@@ -462,8 +463,29 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
     setLoading(false);
   };
 
+  const productosCargaCierre = (() => {
+    const mapa = new Map<string, { producto: string; unidad: string; cantidadCargada: number }>();
+    const unidad = guia?.totalKg != null ? 'kg' : 'cartones';
+    for (const item of (guia?.detalle || [])) {
+      const nombre = String(item.producto || '').trim();
+      if (!nombre) continue;
+      const cantidad = Number(unidad === 'kg'
+        ? (item.cantidadKg ?? item.pesoNeto ?? item.saldoKg ?? item.cantidad ?? item.cartones)
+        : (item.cartones ?? item.cantidad ?? item.pesoNeto));
+      const previo = mapa.get(nombre);
+      mapa.set(nombre, { producto: nombre, unidad, cantidadCargada: (previo?.cantidadCargada || 0) + (Number.isFinite(cantidad) ? cantidad : 0) });
+    }
+    return Array.from(mapa.values());
+  })();
+  const declaracionDevolucionCompleta = !esVendedorRuta || productosCargaCierre.length > 0
+    && productosCargaCierre.every(item => Object.prototype.hasOwnProperty.call(devolucionCierre, item.producto)
+      && devolucionCierre[item.producto].trim() !== ''
+      && Number.isFinite(Number(devolucionCierre[item.producto]))
+      && Number(devolucionCierre[item.producto]) >= 0);
+
   const finDia = async () => {
     if (!guiaId) return toast.error('Seleccione una guía activa');
+    if (!declaracionDevolucionCompleta) return toast.error('Indique cuánto producto devuelve por cada tipo. Escriba 0 si no devuelve ese producto.');
     const contado = Number(efectivoContado);
     if (efectivoContado.trim() === '' || !Number.isFinite(contado) || contado < 0) {
       return toast.error('Escriba cuánto efectivo contó antes de cerrar la caja.');
@@ -474,7 +496,16 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
     try {
       const res = await fetch('/api/logistica/caja/fin-dia', {
         method: 'POST', headers: sessionHeaders(currentUser.id, true),
-        body: JSON.stringify({ guiaId, responsable: currentUser.name, efectivoContado: contado })
+        body: JSON.stringify({
+          guiaId,
+          responsable: currentUser.name,
+          efectivoContado: contado,
+          ...(esVendedorRuta ? { declaracionDevolucion: productosCargaCierre.map(item => ({
+            producto: item.producto,
+            unidad: item.unidad,
+            cantidad: Number(devolucionCierre[item.producto]),
+          })) } : {}),
+        })
       });
       if (res.ok) { const d = await res.json(); setCuadre(d.cuadre); toast.success('Día cerrado: ventas bloqueadas hasta cuadre en central'); }
       else { const d = await res.json(); toast.error(`Error: ${d.error}`); }
@@ -653,6 +684,17 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
                 <p className="mt-0.5 text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>{metricasProducto ? producto : 'Suma todos los productos'}</p>
               </div>
             </div>
+          )}
+          {esVendedorRuta && guia?.estado === 'EnRuta' && !cajaCerrada && !ventaWizardAbierto && (
+            <button
+              type="button"
+              onClick={() => setCierreRutaAbierto(true)}
+              className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold"
+              style={{ background: 'var(--bg-muted)', color: 'var(--text-primary)', border: '1px solid var(--border-default)' }}
+            >
+              <Truck className="h-4 w-4" />
+              Cerrar ruta y declarar devolución
+            </button>
           )}
         </div>
       </div>
@@ -1014,6 +1056,32 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
               {gastosRuta.length === 0 ? <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Aún no hay gastos registrados para esta ruta.</p> : <div className="space-y-2">{gastosRuta.slice().sort((a: any, b: any) => String(b.fecha).localeCompare(String(a.fecha))).slice(0, 4).map((gasto: any) => <div key={gasto.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2" style={{ background: 'var(--bg-muted)' }}><div><p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{gasto.categoria} · {fmtCRC(Number(gasto.monto))}</p><p className="text-xs" style={{ color: 'var(--text-muted)' }}>{gasto.descripcion} · {fmtHora(gasto.fecha)}</p>{gasto.motivoRevision && <p className="text-xs font-semibold" style={{ color: 'var(--status-danger)' }}>Observación: {gasto.motivoRevision}</p>}</div><span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: gasto.estadoRevision === 'Aprobado' ? 'var(--status-success-soft)' : gasto.estadoRevision === 'Observado' ? 'var(--status-danger-soft)' : 'var(--status-warning-soft)', color: gasto.estadoRevision === 'Aprobado' ? 'var(--status-success)' : gasto.estadoRevision === 'Observado' ? 'var(--status-danger)' : 'var(--status-warning)' }}>{gasto.estadoRevision === 'Aprobado' ? 'Revisado' : gasto.estadoRevision}</span></div>)}</div>}
             </div>}
 
+            {esVendedorRuta && !cajaCerrada && <div className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+              <div className="mb-3">
+                <p className="text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>¿Cuánto producto devuelves?</p>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Cuenta lo que entregas físicamente a Bodega. Bodega hará su propio conteo.</p>
+              </div>
+              <div className="space-y-3">
+                {productosCargaCierre.map(item => <label key={item.producto} className="block rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+                  <span className="mb-2 flex items-center justify-between gap-3 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                    <span>{item.producto}</span><span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Cargado {item.cantidadCargada.toLocaleString('es-CR', { maximumFractionDigits: 2 })} {item.unidad}</span>
+                  </span>
+                  <span className="sr-only">Cantidad que devuelve de {item.producto} en {item.unidad}</span>
+                  <input type="number" min="0" step={item.unidad === 'kg' ? '0.01' : '1'} inputMode={item.unidad === 'kg' ? 'decimal' : 'numeric'} value={devolucionCierre[item.producto] ?? ''}
+                    onChange={event => setDevolucionCierre(prev => ({ ...prev, [item.producto]: event.target.value }))}
+                    placeholder={`Cantidad devuelta (${item.unidad})`}
+                    className="min-h-12 w-full rounded-xl px-3 text-base font-bold outline-none" style={{ background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-default)' }} />
+                </label>)}
+                {!productosCargaCierre.length && <p className="text-sm" style={{ color: 'var(--status-danger)' }}>No se pudo cargar el detalle de productos. Solicite apoyo antes de cerrar.</p>}
+              </div>
+              <div className="mt-3 rounded-xl p-3" style={{ background: 'var(--status-warning-soft)' }}>
+                <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Desperdicio reportado</p>
+                {Array.isArray(guia?.desperdiciosRuta) && guia.desperdiciosRuta.length > 0 ? <ul className="mt-1 space-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {guia.desperdiciosRuta.map((merma: any) => <li key={merma.id}>{merma.producto}: {Number(guia?.totalKg != null && merma.unidad === 'kg' ? merma.cantidad : (merma.cantidadCartones ?? merma.cantidad)).toLocaleString('es-CR', { maximumFractionDigits: 2 })} {guia?.totalKg != null ? 'kg' : 'cartones'} · {merma.motivo}</li>)}
+                </ul> : <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>No has reportado desperdicio. Si hubo, repórtalo antes de cerrar.</p>}
+              </div>
+            </div>}
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button type="button" onClick={() => { setDevSel(null); setModoDevolucion(true); setCierreRutaAbierto(false); }} disabled={loading || cajaCerrada || emitidas.length === 0} className="min-h-12 flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-bold disabled:opacity-50" style={{ background: 'var(--bg-muted)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}><RotateCcw className="h-4 w-4" /> Registrar devolución</button>
               <button type="button" onClick={() => { setEtiquetaMerma(etiquetasDisponibles[0]?.etiquetaId || ''); setModoMerma(true); setCierreRutaAbierto(false); }} disabled={loading || cajaCerrada || etiquetasDisponibles.length === 0} className="min-h-12 flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-bold disabled:opacity-50" style={{ background: 'var(--status-warning-soft)', color: 'var(--status-warning)', border: '1px solid var(--status-warning)' }}><AlertTriangle className="h-4 w-4" /> Reportar daño</button>
@@ -1040,7 +1108,7 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Al finalizar, se bloquean las ventas y Bodega podrá recibir el sobrante y completar el cierre de la guía.</p>
               <button
                 onClick={finDia}
-                disabled={loading || cajaCerrada || !efectivoContado.trim()}
+                disabled={loading || cajaCerrada || !efectivoContado.trim() || !declaracionDevolucionCompleta}
                 className="min-h-12 w-full flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-base font-bold disabled:opacity-50"
                 style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)', border: '1px solid var(--status-warning)' }}>
                  Finalizar ventas y enviar a Bodega

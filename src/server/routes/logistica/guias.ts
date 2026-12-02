@@ -56,6 +56,7 @@ export function registrarRutaDetalleGuia(app: any, db: any, helpers: GuiaDetalle
         db.query.clientes.findMany(),
         db.query.cierres_caja_ruta.findFirst({ where: eq(schema.cierres_caja_ruta.guiaId, guia.id) }).catch(() => null),
       ]);
+      const desperdiciosRuta = await db.query.desperdicios.findMany({ where: eq(schema.desperdicios.guiaId, guia.id) }).catch(() => [] as any[]);
       const documentosElectronicosData = facturasData.length
         ? await db.query.facturas_electronicas.findMany({ where: inArray(schema.facturas_electronicas.facturaId, facturasData.map((factura: any) => factura.id)) }).catch(() => [] as any[])
         : [];
@@ -171,6 +172,7 @@ export function registrarRutaDetalleGuia(app: any, db: any, helpers: GuiaDetalle
         colchonCartones: leerColchonExtra(guia.colchonExtraJson).reduce((s: number, x: any) => s + Number(x.cantidad || 0), 0),
         estadoLogico: estadoLogicoGuia(guia),
         cierreCaja: cierreCaja || null,
+        desperdiciosRuta,
         cajaResumen: { ...dineroRuta, gastosEfectivo: gastosEfectivoGuia, efectivoEsperado: round2(dineroRuta.efectivo - gastosEfectivoGuia) },
         camionNombre: camion?.nombre || guia.camionId || null,
         placa: camion?.placa || null,
@@ -233,7 +235,7 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
         ...ventasKg.map((v: any) => ({ ...v, cartones: Number(v.cantidadKg), unidad: 'kg' })),
       ];
       const detallesPorGuia = agruparPor(detalles as any[], (d: any) => d.guiaId);
-      const etiquetasPorId = new Map((etiquetasData as any[]).map((e: any) => [String(e.id), e]));
+      const etiquetasPorId = new Map<string, any>((etiquetasData as any[]).map((e: any) => [String(e.id), e]));
       const etiquetasPorGuia = agruparPor((etiquetasData as any[]).filter((e: any) => e.estado === 'Entregada'), (e: any) => e.guiaDespachoId);
       const facturasPorGuia = agruparPor(facturasData as any[], (f: any) => f.guiaId);
       const ventasPorGuia = agruparPor(ventasRutaData as any[], (v: any) => v.guiaId);
@@ -242,7 +244,7 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
       const vendedoresData = vendedoresIds.length
         ? await db.query.users.findMany({ where: inArray(schema.users.id, vendedoresIds) })
         : [];
-      const vendedoresPorId = new Map(vendedoresData.map((v: any) => [String(v.id), v]));
+      const vendedoresPorId = new Map<string, any>(vendedoresData.map((v: any) => [String(v.id), v]));
       const resumen = guiasVisibles.map((g: any) => {
         const camion = camionesData.find((c: any) => c.id === g.camionId) || null;
         const detallesGuia = detallesPorGuia.get(g.id) || [];
@@ -344,7 +346,7 @@ export function registrarRutasGuias(app: any, db: any, helpers: GuiaDetalleHelpe
         const detalles = await tx.query.guias_despacho_detalle.findMany({ where: eq(schema.guias_despacho_detalle.guiaId, guia.id) });
         if (!detalles.length) throw Object.assign(new Error('La orden no tiene productos por cargar.'), { statusCode: 409 });
         const etiquetas = await tx.query.etiquetas.findMany({ where: inArray(schema.etiquetas.id, detalles.map((d: any) => String(d.etiquetaId || '')).filter(Boolean)) });
-        const etiquetasPorId = new Map(etiquetas.map((e: any) => [String(e.id), e]));
+        const etiquetasPorId = new Map<string, any>(etiquetas.map((e: any) => [String(e.id), e]));
         const cargas = detalles.map((detalle: any) => {
           const etiqueta = etiquetasPorId.get(String(detalle.etiquetaId || ''));
           const kg = Number(etiqueta?.pesoNeto ?? detalle.cantidadKg ?? detalle.cartones);

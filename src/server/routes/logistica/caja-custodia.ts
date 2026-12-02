@@ -27,6 +27,11 @@ export function registrarRutasCajaCustodia(
 ) {
   const { ApiError, httpError, recordEvent, recordEventTx, registrarPesoPunto, getPrecioParaProducto, requirePermission, logAudit, round2, estadoLogicoGuia } = helpers;
   const { facturas, detallesFactura, facturas_electronicas, pagos, inventario, cierres_caja_ruta, movimientosInventario, clientes, etiquetas, desperdicios, aprobaciones, traza_etiqueta, camiones, rutas, guias_despacho, guias_despacho_detalle, consecutivos, ventas_ruta, ventas_ruta_kg, retornos_camion } = schema;
+  const usuarioPuedeOperarRutaVentas = (usuarioId: string, guia: any, camion: any) => {
+    const vendedoresAsignados = [guia?.vendedorId, camion?.vendedor_id].filter(Boolean).map(String);
+    const asignados = vendedoresAsignados.length ? vendedoresAsignados : [camion?.camioneroId].filter(Boolean).map(String);
+    return asignados.includes(String(usuarioId));
+  };
 
   app.get('/api/logistica/ventas-ruta/historico', requirePermission('tablero_operativo', 'view'), async (_req: any, res: any) => {
     try {
@@ -101,7 +106,7 @@ export function registrarRutasCajaCustodia(
       const camion = guia.camionId ? await db.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null;
       if (!camion) return res.status(400).json({ error: "La guía no tiene camión asignado" });
       const roles = [req.usuario?.role, ...(req.usuario?.roles || [])].filter(Boolean);
-      if (!roles.includes('Admin') && (camion.camioneroId || camion.vendedor_id) !== usuarioId) return res.status(403).json({ error: 'Solo puede vender desde la guía de su camión asignado.' });
+      if (!roles.includes('Admin') && !usuarioPuedeOperarRutaVentas(usuarioId, guia, camion)) return res.status(403).json({ error: 'Solo el vendedor asignado a esta ruta puede registrar ventas.' });
 
       // La venta queda atribuida a quien inició sesión; no se acepta un vendedor
       // diferente desde el body.
@@ -477,7 +482,7 @@ export function registrarRutasCajaCustodia(
       }
       const camion = guia.camionId ? await db.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null;
       const roles = [req.usuario?.role, ...(req.usuario?.roles || [])].filter(Boolean);
-      if (!roles.includes('Admin') && (!camion || (camion.camioneroId || camion.vendedor_id) !== usuarioId)) return res.status(403).json({ error: 'Solo puede registrar retornos de la guía de su camión asignado.' });
+      if (!roles.includes('Admin') && (!camion || !usuarioPuedeOperarRutaVentas(usuarioId, guia, camion))) return res.status(403).json({ error: 'Solo el vendedor asignado a esta ruta puede registrar devoluciones.' });
       let etiqueta = etiquetaId ? await db.query.etiquetas.findFirst({ where: eq(etiquetas.id, etiquetaId) }) : null;
       let venta: any = null;
       if (ventaRutaId) {
@@ -834,6 +839,35 @@ export function registrarRutasCajaCustodia(
   // Bodega confirma el sobrante que permanece en el camión después de resolver
   // todas las devoluciones etiquetadas. El movimiento y el cambio de custodio
   // ocurren juntos; el cierre de guía no vuelve a tocar estas existencias.
+  app.get("/api/logistica/bodega/cierres-ruta-pendientes", requirePermission('inventario_bodega', 'view'), async (_req, res) => {
+    try {
+      const [cierres, guias, camiones, rutas, aprobacionesConteo] = await Promise.all([
+        db.query.cierres_caja_ruta.findMany(), db.query.guias_despacho.findMany(),
+        db.query.camiones.findMany(), db.query.rutas.findMany(),
+        db.query.aprobaciones.findMany({ where: eq(aprobaciones.tipo, 'DiferenciaConteoBodega') }),
+      ]);
+      const guiasEnReconteo = new Set(aprobacionesConteo
+        .filter((a: any) => ['Pendiente', 'RecuentoRequerido'].includes(a.estado))
+        .map((a: any) => String(a.referenciaId)));
+      const pendientes = cierres.filter((cierre: any) => cierre.declaracionInventarioJson && !cierre.recepcionInventarioJson && !guiasEnReconteo.has(String(cierre.guiaId)))
+        .map((cierre: any) => {
+          const guia = guias.find((item: any) => item.id === cierre.guiaId);
+          if (!guia?.finDiaFecha || ['Cerrada', 'CerradaConDiferencia', 'Anulada'].includes(guia.estado)) return null;
+          let declaracion: any = {};
+          try { declaracion = JSON.parse(cierre.declaracionInventarioJson || '{}'); } catch { /* no mostrar una declaración inválida */ }
+          const camion = camiones.find((item: any) => item.id === guia.camionId);
+          const ruta = rutas.find((item: any) => item.id === guia.rutaId);
+          return {
+            guiaId: guia.id, consecutivo: guia.consecutivo, fecha: guia.finDiaFecha,
+            camionNombre: camion?.nombre || 'Camión sin nombre', rutaNombre: ruta?.nombre || camion?.ruta_defecto || 'Ruta sin nombre',
+            // Se envían solo nombres y unidades. Bodega no conoce el valor declarado hasta cerrar su conteo físico.
+            productos: (declaracion.lineas || []).map((linea: any) => ({ producto: String(linea.producto), unidad: String(linea.unidad || 'kg') })),
+          };
+        }).filter(Boolean);
+      res.json(pendientes);
+    } catch (error: any) { httpError(res, error); }
+  });
+
   app.post("/api/logistica/bodega/retorno/aceptar-sobrante", requirePermission('inventario_bodega', 'create'), async (req, res) => {
     try {
       const { guiaId, responsable, conteoPorProducto } = req.body || {};
@@ -853,6 +887,14 @@ export function registrarRutasCajaCustodia(
         }
         const stockCamion = await tx.query.inventario.findMany({ where: eq(inventario.ubicacion, camion.nombre) });
         const stockConSaldo = stockCamion.filter((item: any) => Number(item.cantidad) > 0.0001);
+        const cierreCustodia = await tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guiaId) }).catch(() => null);
+        if (cierreCustodia?.recepcionInventarioJson) throw new ApiError(409, 'La recepción física de esta ruta ya quedó registrada. Consulte el cierre de la ruta.');
+        const aprobacionesConteoAbiertas = await tx.query.aprobaciones.findMany({ where: and(eq(aprobaciones.modulo, 'Logistica'), eq(aprobaciones.referenciaId, guiaId)) });
+        if (aprobacionesConteoAbiertas.some((a: any) => a.tipo === 'DiferenciaConteoBodega' && ['Pendiente', 'RecuentoRequerido'].includes(a.estado))) {
+          throw new ApiError(409, 'Complete el reconteo independiente pendiente antes de recibir esta ruta en Bodega.');
+        }
+        let declaracionVendedor: any = null;
+        try { declaracionVendedor = cierreCustodia?.declaracionInventarioJson ? JSON.parse(cierreCustodia.declaracionInventarioJson) : null; } catch { declaracionVendedor = null; }
         const conteos = new Map<string, { cantidad: number; motivoDiferencia: string }>();
         for (const fila of conteoPorProducto) {
           const producto = String(fila?.producto || '').trim();
@@ -860,8 +902,13 @@ export function registrarRutasCajaCustodia(
           if (!producto || !Number.isFinite(cantidad) || cantidad < 0 || conteos.has(producto)) throw new ApiError(400, 'Cada producto debe tener un único conteo físico válido.');
           conteos.set(producto, { cantidad, motivoDiferencia: String(fila?.motivoDiferencia || '').trim() });
         }
-        const productosEnStock = new Set(stockConSaldo.map((item: any) => item.producto));
-        if (conteos.size !== productosEnStock.size || [...conteos.keys()].some(producto => !productosEnStock.has(producto))) {
+        const productosEnStock = new Set<string>(stockConSaldo.map((item: any) => String(item.producto)));
+        const productosDeclarados = new Set<string>((declaracionVendedor?.lineas || []).map((linea: any) => String(linea.producto)));
+        if (declaracionVendedor) {
+          if (conteos.size !== productosDeclarados.size || [...productosDeclarados].some(producto => !conteos.has(producto)) || [...productosEnStock].some(producto => !conteos.has(producto))) {
+            throw new ApiError(409, 'El conteo debe incluir todos los productos declarados y los que tienen saldo en el camión.');
+          }
+        } else if (conteos.size !== productosEnStock.size || [...conteos.keys()].some(producto => !productosEnStock.has(producto))) {
           throw new ApiError(409, 'El conteo debe incluir exactamente todos los productos con saldo en el camión.');
         }
         const diferenciasConteo: any[] = [];
@@ -872,14 +919,21 @@ export function registrarRutasCajaCustodia(
             diferenciasConteo.push({ producto: item.producto, cantidadSistema: Number(item.cantidad), cantidadContada: conteo.cantidad, motivo: conteo.motivoDiferencia });
           }
         }
+        for (const [producto, conteo] of conteos) {
+          if (!productosEnStock.has(producto) && conteo.cantidad > 0.0001) {
+            diferenciasConteo.push({ producto, cantidadSistema: 0, cantidadContada: conteo.cantidad, motivo: conteo.motivoDiferencia || 'Producto recibido no esperado en el saldo del camión.' });
+          }
+        }
         if (diferenciasConteo.length) {
           const pendientes = await tx.query.aprobaciones.findMany({ where: and(eq(aprobaciones.modulo, 'Logistica'), eq(aprobaciones.referenciaId, guiaId)) });
           const existente = pendientes.find((a: any) => a.estado === 'Pendiente' && a.tipo === 'DiferenciaConteoBodega');
           if (existente) throw new ApiError(409, 'Esta diferencia ya tiene un segundo conteo pendiente de revisión o una aprobación abierta. Use la bandeja de reconteos.');
           const aprobacionId = crypto.randomUUID();
-          const lineasPrimerConteo = stockConSaldo.map((item: any) => {
-            const conteo = conteos.get(item.producto)!;
-            return { producto: item.producto, unidad: item.unidad || 'cartones', cantidadSistema: Number(item.cantidad), cantidadContada: conteo.cantidad, motivo: conteo.motivoDiferencia || null };
+          const lineasPrimerConteo = [...conteos.entries()].map(([producto, conteo]) => {
+            const item = stockConSaldo.find((saldo: any) => saldo.producto === producto);
+            const declarada = (declaracionVendedor?.lineas || []).find((linea: any) => linea.producto === producto);
+            return { producto, unidad: item?.unidad || declarada?.unidad || 'cartones', cantidadSistema: Number(item?.cantidad || 0), cantidadContada: conteo.cantidad,
+              cantidadDeclaradaVendedor: declarada ? Number(declarada.cantidadDevueltaVendedor) : null, motivo: conteo.motivoDiferencia || null };
           });
           await tx.insert(aprobaciones).values({
             id: aprobacionId, tipo: 'DiferenciaConteoBodega', modulo: 'Logistica', referenciaId: guiaId,
@@ -918,22 +972,42 @@ export function registrarRutasCajaCustodia(
           await tx.update(etiquetas).set({ estado: 'EnBodega', ubicacionActual: 'Bodega Central', guiaDespachoId: null }).where(eq(etiquetas.id, etiqueta.id));
           await recordEventTx(tx, etiqueta.id, 'Reingresada', 'Bodega Central', guiaId, usuarioId, `Sobrante contado por ${responsable}`);
         }
+        if (cierreCustodia && declaracionVendedor) {
+          const lineasRecibidas = [...conteos.entries()].map(([producto, conteo]) => {
+            const declarada = declaracionVendedor.lineas.find((linea: any) => linea.producto === producto);
+            const cantidadDeclarada = Number(declarada?.cantidadDevueltaVendedor || 0);
+            return { producto, unidad: declarada?.unidad || stockCamion.find((item: any) => item.producto === producto)?.unidad || 'kg',
+              cantidadDeclaradaVendedor: cantidadDeclarada, cantidadRecibida: conteo.cantidad,
+              diferencia: Math.round((conteo.cantidad - cantidadDeclarada) * 1000) / 1000, motivoDiferenciaBodega: conteo.motivoDiferencia || null };
+          });
+        const recepcion = { version: 1, estado: 'Recibido', lineas: lineasRecibidas, responsable: String(responsable), recibidoPor: usuarioId, recibidoEn: ahora };
+          await tx.update(cierres_caja_ruta).set({ recepcionInventarioJson: JSON.stringify(recepcion), recibidoPor: usuarioId, recibidoEn: ahora }).where(eq(cierres_caja_ruta.id, cierreCustodia.id));
+          resultadoConteo.controlCruzado = { lineas: lineasRecibidas, diferencias: lineasRecibidas.filter((linea: any) => Math.abs(linea.diferencia) > 0.001) };
+        }
       });
       if (resultadoConteo.diferencias) {
         await logAudit(usuarioId, 'ReportarDiferencia', 'RetornoSobranteBodega', guiaId, null, resultadoConteo, responsable);
         return res.status(409).json({ success: false, error: 'El conteo físico no coincide con el inventario del camión. No se movió producto; la diferencia quedó pendiente de revisión.', diferenciaPendiente: true, diferencias: resultadoConteo.diferencias, aprobacionId: resultadoConteo.aprobacionId });
       }
-      await logAudit(usuarioId, 'Aceptar', 'RetornoSobranteBodega', guiaId, null, { responsable, aceptados });
+      await logAudit(usuarioId, 'Aceptar', 'RetornoSobranteBodega', guiaId, null, { responsable, aceptados, controlCruzado: resultadoConteo.controlCruzado || null });
       const unidadesAceptadas = [...new Set(aceptados.map(x => x.unidad))];
-      res.json({ success: true, guiaId, aceptados, diferenciasConteo: [], totalAceptado: aceptados.reduce((s, x) => s + x.cantidad, 0), unidad: unidadesAceptadas.length === 1 ? unidadesAceptadas[0] : (unidadesAceptadas.length ? 'unidades mixtas' : 'kg') });
+      res.json({ success: true, guiaId, aceptados, controlCruzado: resultadoConteo.controlCruzado || null, diferenciasConteo: [], totalAceptado: aceptados.reduce((s, x) => s + x.cantidad, 0), unidad: unidadesAceptadas.length === 1 ? unidadesAceptadas[0] : (unidadesAceptadas.length ? 'unidades mixtas' : 'kg') });
     } catch (error: any) { httpError(res, error); }
   });
 
   app.get("/api/logistica/bodega/reconteos-pendientes", requirePermission('inventario_bodega', 'view'), async (_req, res) => {
     try {
       const aprobacionesPendientes = await db.query.aprobaciones.findMany({ where: eq(aprobaciones.tipo, 'DiferenciaConteoBodega') });
-      const items = aprobacionesPendientes.map((a: any) => ({ ...a, datos: (() => { try { return JSON.parse(a.datos || '{}'); } catch { return {}; } })() }))
-        .filter((a: any) => ['Pendiente', 'RecuentoRequerido'].includes(a.estado));
+      const items = aprobacionesPendientes.filter((a: any) => ['Pendiente', 'RecuentoRequerido'].includes(a.estado)).map((a: any) => {
+        let datos: any = {};
+        try { datos = JSON.parse(a.datos || '{}'); } catch { /* No exponer payload incompleto de conteo. */ }
+        const conteosPrevios = datos.reconteos || [datos.primerConteo, ...(datos.segundoConteo ? [datos.segundoConteo] : [])].filter(Boolean);
+        const ultimo = conteosPrevios[conteosPrevios.length - 1] || datos.primerConteo;
+        return { ...a, datosOriginal: datos, datos: { guiaId: datos.guiaId || a.referenciaId, ultimoConteo: {
+          lineas: (ultimo?.lineas || []).map((linea: any) => ({ producto: String(linea.producto), unidad: String(linea.unidad || 'kg') })),
+        } } };
+      }).filter((a: any) => a.estado === 'RecuentoRequerido' || !a.datosOriginal.segundoConteo)
+        .map(({ datosOriginal, ...item }: any) => item);
       res.json({ count: items.length, items });
     } catch (error: any) { res.status(500).json({ error: error.message }); }
   });
@@ -975,6 +1049,8 @@ export function registrarRutasCajaCustodia(
           return { ...l, cantidadAnterior: Number(l.cantidadRecontada ?? l.cantidadContada ?? l.cantidadSistema), cantidadRecontada: porProducto.get(l.producto), motivoReconteo: String(filas.find((f: any) => f.producto === l.producto)?.motivoDiferencia || '').trim() || null };
         });
         const conforme = lineas.every((l: any) => Math.abs(Number(l.cantidadRecontada) - Number(l.cantidadSistema)) <= 0.0001);
+        const diferenciaSinMotivo = lineas.find((linea: any) => Math.abs(Number(linea.cantidadRecontada) - Number(linea.cantidadSistema)) > 0.0001 && !linea.motivoReconteo);
+        if (diferenciaSinMotivo) throw new ApiError(400, `Explique la diferencia de conteo para ${diferenciaSinMotivo.producto}.`);
         const ahora = new Date().toISOString();
         const nuevoConteo = { usuarioId, responsable, fecha: ahora, lineas };
         datos.reconteos = [...conteosPrevios, nuevoConteo];
@@ -996,6 +1072,25 @@ export function registrarRutasCajaCustodia(
         }
         const descripcion = `Dos conteos independientes confirman una diferencia física en la guía ${guia.consecutivo}. La cantidad contada se mantiene en cuarentena hasta aprobación.`;
         await tx.update(aprobaciones).set({ descripcion, datos: JSON.stringify(datos), estado: 'Pendiente' }).where(eq(aprobaciones.id, aprobacion.id));
+        const cierre = await tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guia.id) });
+        if (cierre?.declaracionInventarioJson) {
+          let declaracion: any = {};
+          let anterior: any = {};
+          try { declaracion = JSON.parse(cierre.declaracionInventarioJson); } catch { declaracion = {}; }
+          try { anterior = JSON.parse(cierre.recepcionInventarioJson || '{}'); } catch { anterior = {}; }
+          const recibidoEn = {
+            version: 1, estado: 'En revisión', responsable, recibidoPor: usuarioId, recibidoEn: ahora,
+            lineas: lineas.map((linea: any) => {
+              const declarada = (declaracion.lineas || []).find((d: any) => d.producto === linea.producto);
+              const cantidadRecibida = Number(linea.cantidadRecontada);
+              return { producto: linea.producto, unidad: linea.unidad || declarada?.unidad || 'kg',
+                cantidadDeclaradaVendedor: Number(declarada?.cantidadDevueltaVendedor || 0), cantidadRecibida: Number(linea.cantidadRecontada),
+                diferencia: Math.round((cantidadRecibida - Number(declarada?.cantidadDevueltaVendedor || 0)) * 1000) / 1000, motivoDiferenciaBodega: linea.motivoReconteo || null };
+            }),
+            historialConteos: [...(anterior.historialConteos || []), ...(anterior.lineas ? [{ estado: anterior.estado, lineas: anterior.lineas, recibidoPor: anterior.recibidoPor, recibidoEn: anterior.recibidoEn }] : [])],
+          };
+          await tx.update(cierres_caja_ruta).set({ recepcionInventarioJson: JSON.stringify(recibidoEn), recibidoPor: usuarioId, recibidoEn: ahora }).where(eq(cierres_caja_ruta.id, cierre.id));
+        }
         resultado = { conforme: false, requiereAprobacion: true, mensaje: 'El segundo conteo confirma la diferencia. El producto queda registrado en cuarentena y pendiente de aprobación de Administración.', lineas };
       });
       if (resultado?.requiereAprobacion) await logAudit(usuarioId, 'ConfirmarReconteo', 'InventarioCuarentena', req.params.aprobacionId, null, resultado.lineas, responsable);
@@ -1147,7 +1242,7 @@ export function registrarRutasCajaCustodia(
         const camion = guia.camionId ? await tx.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null;
         if (!camion) throw new ApiError(409, 'La guía no tiene un camión válido asociado.');
         const roles = [req.usuario?.role, ...(req.usuario?.roles || [])].filter(Boolean);
-        if (!roles.includes('Admin') && (camion.camioneroId || camion.vendedor_id) !== usuarioId) throw new ApiError(403, 'Solo puede reportar merma de la guía de su camión asignado.');
+        if (!roles.includes('Admin') && !usuarioPuedeOperarRutaVentas(usuarioId, guia, camion)) throw new ApiError(403, 'Solo el vendedor asignado a esta ruta puede reportar merma.');
         const catalogo = await tx.query.productosCatalogo.findMany();
         const productoCatalogo = productoCatalogoPara(etiqueta.producto, catalogo);
         const guiaEnKg = guia.totalKg != null;
@@ -1200,7 +1295,7 @@ export function registrarRutasCajaCustodia(
 
   app.post("/api/logistica/caja/fin-dia", requirePermission('ventas', 'create'), async (req, res) => {
     try {
-      const { guiaId, responsable, efectivoContado } = req.body || {};
+      const { guiaId, responsable, efectivoContado, declaracionDevolucion } = req.body || {};
       const usuarioId = String(req.usuario?.id || '');
       if (!guiaId) return res.status(400).json({ error: "Se requiere guiaId" });
       const conteoInformado = efectivoContado !== undefined && efectivoContado !== null && efectivoContado !== '';
@@ -1213,11 +1308,65 @@ export function registrarRutasCajaCustodia(
       if (!guia) return res.status(404).json({ error: "Guía no encontrada" });
       const camion = guia.camionId ? await db.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null;
       const roles = [req.usuario?.role, ...(req.usuario?.roles || [])].filter(Boolean);
-      if (!roles.includes('Admin') && (!camion || (camion.camioneroId || camion.vendedor_id) !== usuarioId)) return res.status(403).json({ error: 'Solo puede cerrar el día de la guía de su camión asignado.' });
+      if (!roles.includes('Admin') && (!camion || !usuarioPuedeOperarRutaVentas(usuarioId, guia, camion))) return res.status(403).json({ error: 'Solo el vendedor asignado a esta ruta puede declarar el cierre.' });
 
       const contexto = await cargarContextoCuadre(db, guia.id);
       if (!contexto) return res.status(404).json({ error: "Guía no encontrada" });
       const { ventas, retornos, stockCamion } = contexto;
+      // Algunos usuarios antiguos siguen teniendo el rol "Vendedor" en BD,
+      // aunque la UI actual lo presenta como "Comercial". Ambos deben declarar
+      // la devolución física antes de cerrar la ruta.
+      const esCierreComercial = roles.some((rol: string) => ['Comercial', 'Vendedor', 'Camionero'].includes(rol)) && !roles.includes('Admin');
+      let declaracionCierre: any = null;
+      if (esCierreComercial) {
+        if (!Array.isArray(declaracionDevolucion)) return res.status(400).json({ error: 'Declare la cantidad devuelta por producto antes de cerrar la ruta.' });
+        const unidadRuta = guia.totalKg != null ? 'kg' : 'cartones';
+        const cantidadesCarga = new Map<string, number>();
+        for (const d of contexto.detalleCarga || []) {
+          const qty = Number(unidadRuta === 'kg' ? (d.cantidadKg ?? d.cartones ?? 0) : (d.cartones ?? d.cantidad ?? 0));
+          cantidadesCarga.set(String(d.producto), (cantidadesCarga.get(String(d.producto)) || 0) + (Number.isFinite(qty) ? qty : 0));
+        }
+        if (!cantidadesCarga.size) for (const etiqueta of contexto.etiquetasGuia || []) {
+          const qty = Number(unidadRuta === 'kg' ? (etiqueta.pesoNeto ?? etiqueta.saldoKg ?? 0) : (etiqueta.cantidad ?? 0));
+          cantidadesCarga.set(String(etiqueta.producto), (cantidadesCarga.get(String(etiqueta.producto)) || 0) + (Number.isFinite(qty) ? qty : 0));
+        }
+        const declaradas = new Map<string, number>();
+        for (const linea of declaracionDevolucion) {
+          const producto = String(linea?.producto || '').trim();
+          const cantidad = Number(linea?.cantidad);
+          if (!producto || !cantidadesCarga.has(producto) || linea?.unidad !== unidadRuta || !Number.isFinite(cantidad) || cantidad < 0 || declaradas.has(producto)) {
+            return res.status(400).json({ error: 'Revise los productos, unidades y cantidades declaradas para la devolución.' });
+          }
+          const cargado = cantidadesCarga.get(producto) || 0;
+          if (cantidad > cargado + 0.0001) return res.status(400).json({ error: `La devolución declarada de ${producto} supera la cantidad cargada en la ruta.` });
+          declaradas.set(producto, cantidad);
+        }
+        if (declaradas.size !== cantidadesCarga.size || [...cantidadesCarga.keys()].some(producto => !declaradas.has(producto))) {
+          return res.status(400).json({ error: 'Declare cada producto cargado. Escriba 0 cuando no devuelva producto.' });
+        }
+        const desperdicioPorProducto = new Map<string, number>();
+        for (const item of contexto.desperdiciosGuia || []) {
+          const qty = unidadRuta === 'kg' && item.unidad === 'kg'
+            ? Number(item.cantidad || 0)
+            : Number(item.cantidadCartones ?? (item.unidad === 'cartones' ? item.cantidad : 0) ?? 0);
+          desperdicioPorProducto.set(item.producto, (desperdicioPorProducto.get(item.producto) || 0) + (Number.isFinite(qty) ? qty : 0));
+        }
+        declaracionCierre = {
+          version: 1,
+          lineas: [...declaradas.entries()].map(([producto, cantidad]) => ({
+            producto, unidad: unidadRuta, cantidadDevueltaVendedor: cantidad,
+            cantidadDesperdicioReportada: Math.round((desperdicioPorProducto.get(producto) || 0) * 1000) / 1000,
+          })),
+          desperdicio: (contexto.desperdiciosGuia || []).map((item: any) => ({
+            producto: item.producto, cantidad: Number(unidadRuta === 'kg' && item.unidad === 'kg' ? item.cantidad : (item.cantidadCartones ?? item.cantidad)) || 0,
+            unidad: unidadRuta, motivo: item.motivo || 'Sin motivo', responsable: item.responsable || responsable || null,
+            registradoPor: item.registradoPor || null, fecha: item.fecha || null,
+          })),
+          declaradoPor: usuarioId,
+          responsable: String(responsable || req.usuario?.name || usuarioId),
+          declaradoEn: new Date().toISOString(),
+        };
+      }
 
       const emitidas = ventas.filter((v: any) => v.estado === 'Emitida');
       const anuladas = ventas.filter((v: any) => v.estado === 'Anulada');
@@ -1234,6 +1383,19 @@ export function registrarRutasCajaCustodia(
 
       const cierreCajaExistente = await db.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guia.id) });
       let cierreCaja = cierreCajaExistente || null;
+      if (declaracionCierre && cierreCajaExistente?.declaracionInventarioJson) {
+        let anterior: any = null;
+        try { anterior = JSON.parse(cierreCajaExistente.declaracionInventarioJson); } catch { anterior = null; }
+        const cantidadesIguales = anterior?.lineas?.length === declaracionCierre.lineas.length
+          && anterior.lineas.every((linea: any) => declaracionCierre.lineas.some((nueva: any) => nueva.producto === linea.producto
+            && nueva.unidad === linea.unidad && Number(nueva.cantidadDevueltaVendedor) === Number(linea.cantidadDevueltaVendedor)
+            && Number(nueva.cantidadDesperdicioReportada) === Number(linea.cantidadDesperdicioReportada)));
+        const normalizarDesperdicio = (lineas: any[]) => JSON.stringify((lineas || []).map((linea: any) => ({
+          producto: String(linea.producto || ''), unidad: String(linea.unidad || ''), cantidad: Number(linea.cantidad) || 0, motivo: String(linea.motivo || ''),
+        })).sort((a: any, b: any) => `${a.producto}|${a.unidad}|${a.cantidad}|${a.motivo}`.localeCompare(`${b.producto}|${b.unidad}|${b.cantidad}|${b.motivo}`)));
+        const desperdicioIgual = normalizarDesperdicio(anterior?.desperdicio) === normalizarDesperdicio(declaracionCierre.desperdicio);
+        if (!cantidadesIguales || !desperdicioIgual) return res.status(409).json({ error: 'La declaración de cierre ya se envió y no se puede reemplazar. Solicite una corrección administrativa.' });
+      }
       if (cierreCajaExistente && conteoInformado && cierreCajaExistente.efectivoContado != null
         && round2(Number(cierreCajaExistente.efectivoContado)) !== round2(Number(montoContado))) {
         return res.status(409).json({ error: 'El cierre de caja ya fue registrado con otro conteo. Solicite una corrección administrativa.', cierre: cierreCajaExistente });
@@ -1256,6 +1418,13 @@ export function registrarRutasCajaCustodia(
         });
         cierreCaja = { ...cierreCajaExistente, efectivoContado: Number(montoContado), diferencia, estado: estadoCaja, aprobacionId: aprobacionCajaId };
       }
+      if (declaracionCierre && cierreCajaExistente && !cierreCajaExistente.declaracionInventarioJson) {
+        await db.update(cierres_caja_ruta).set({
+          declaracionInventarioJson: JSON.stringify(declaracionCierre), declaradaPor: usuarioId,
+          declaradaEn: declaracionCierre.declaradoEn,
+        }).where(eq(cierres_caja_ruta.id, cierreCajaExistente.id));
+        cierreCaja = { ...cierreCajaExistente, declaracionInventarioJson: JSON.stringify(declaracionCierre), declaradaPor: usuarioId, declaradaEn: declaracionCierre.declaradoEn };
+      }
       if (!cierreCaja) {
         const efectivoEsperado = efectivoNetoEsperado;
         const diferencia = conteoInformado ? round2(Number(montoContado) - efectivoEsperado) : null;
@@ -1277,6 +1446,8 @@ export function registrarRutasCajaCustodia(
             id: cierreId, guiaId: guia.id, vendedorId: guia.vendedorId || usuarioId, fecha: ahora.slice(0, 10),
             efectivoEsperado, gastosEfectivo: gastosEfectivoRuta, efectivoContado: montoContado, creditoDocumentado: Number(detalle.credito) || 0,
             diferencia, estado: estadoCaja, aprobacionId: aprobacionCajaId, creadoEn: ahora,
+            declaracionInventarioJson: declaracionCierre ? JSON.stringify(declaracionCierre) : null,
+            declaradaPor: declaracionCierre ? usuarioId : null, declaradaEn: declaracionCierre?.declaradoEn || null,
           });
           if (!guia.finDiaFecha) await tx.update(guias_despacho).set({ finDiaFecha: ahora }).where(eq(guias_despacho.id, guia.id));
         });
@@ -1292,7 +1463,7 @@ export function registrarRutasCajaCustodia(
         .filter((v: any) => v.clienteId)
         .map((v: any) => ({ clienteId: v.clienteId, tiquete: v.tiqueteConsecutivo, hora: v.fechaHora, total: v.total, cobro: v.cobro }));
 
-      await logAudit(usuarioId, 'Cerrar', 'VentaRuta', guia.id, null, { cartonesVendidos, totalEfectivo: detalle.efectivo, totalCredito: detalle.credito, cartonesRetornados, restanteCamion, mermaPreliminar }, responsable || null);
+      await logAudit(usuarioId, 'Cerrar', 'VentaRuta', guia.id, null, { cartonesVendidos, totalEfectivo: detalle.efectivo, totalCredito: detalle.credito, cartonesRetornados, restanteCamion, mermaPreliminar, declaracionCierre }, responsable || null);
 
       res.json({
         success: true,
@@ -1426,7 +1597,7 @@ export function registrarRutasCajaCustodia(
     const guia = await tx.query.guias_despacho.findFirst({ where: eq(guias_despacho.id, guiaId) });
     if (!guia) return null;
     const camion = guia.camionId ? await tx.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null;
-    const [ventasRutaLegacy, ventasRutaKg, retornosLegacy, stockCamion, etiquetasGuia, detalleCarga, desperdiciosTodas, facturasGuia, catalogo, cuarentenas] = await Promise.all([
+    const [ventasRutaLegacy, ventasRutaKg, retornosLegacy, stockCamion, etiquetasGuia, detalleCarga, desperdiciosTodas, facturasGuia, catalogo, cuarentenas, cierreInventario] = await Promise.all([
       tx.query.ventas_ruta.findMany({ where: eq(ventas_ruta.guiaId, guiaId) }),
       tx.query.ventas_ruta_kg.findMany({ where: eq(ventas_ruta_kg.guiaId, guiaId) }).catch(() => []),
       tx.query.retornos_camion.findMany({ where: eq(retornos_camion.guiaId, guiaId) }),
@@ -1437,6 +1608,7 @@ export function registrarRutasCajaCustodia(
       tx.query.facturas.findMany({ where: eq(facturas.guiaId, guiaId) }),
       tx.query.productosCatalogo.findMany(),
       tx.query.inventario_cuarentena.findMany({ where: eq(schema.inventario_cuarentena.guiaId, guiaId) }),
+      tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guiaId) }).catch(() => null),
     ]);
     const facturaIds = facturasGuia.map((factura: any) => factura.id);
     const detallesTodas = facturaIds.length
@@ -1479,7 +1651,54 @@ export function registrarRutasCajaCustodia(
         });
       });
     const ventas = [...ventasRuta, ...ventasDeFactura];
-    return { guia, camion, ventas, retornos, stockCamion, etiquetasGuia, detalleCarga, desperdiciosGuia, catalogo, cuarentenas };
+    return { guia, camion, ventas, retornos, stockCamion, etiquetasGuia, detalleCarga, desperdiciosGuia, catalogo, cuarentenas, cierreInventario };
+  }
+
+  function compararDeclaracionRuta(cierre: any) {
+    if (!cierre?.declaracionInventarioJson) return null;
+    let declaracion: any = null;
+    let recepcion: any = null;
+    try { declaracion = JSON.parse(cierre.declaracionInventarioJson); } catch { declaracion = null; }
+    try { recepcion = cierre.recepcionInventarioJson ? JSON.parse(cierre.recepcionInventarioJson) : null; } catch { recepcion = null; }
+    if (!declaracion || !Array.isArray(declaracion.lineas)) return null;
+    const lineasRecibidas = Array.isArray(recepcion?.lineas) ? recepcion.lineas : [];
+    const lineas = declaracion.lineas.map((declarada: any) => {
+      const recibida = lineasRecibidas.find((linea: any) => linea.producto === declarada.producto && linea.unidad === declarada.unidad);
+      const cantidadDeclarada = Number(declarada.cantidadDevueltaVendedor) || 0;
+      const cantidadRecibida = recibida ? Number(recibida.cantidadRecibida) || 0 : null;
+      return {
+        producto: declarada.producto, unidad: declarada.unidad,
+        cantidadDeclaradaVendedor: cantidadDeclarada,
+        cantidadRecibidaBodega: cantidadRecibida,
+        diferencia: cantidadRecibida == null ? null : Math.round((cantidadRecibida - cantidadDeclarada) * 1000) / 1000,
+        desperdicioDeclarado: Number(declarada.cantidadDesperdicioReportada) || 0,
+          motivoDiferenciaBodega: recibida?.motivoDiferenciaBodega || null,
+      };
+    });
+    for (const recibida of lineasRecibidas) {
+      if (declaracion.lineas.some((linea: any) => linea.producto === recibida.producto && linea.unidad === recibida.unidad)) continue;
+      const cantidadRecibida = Number(recibida.cantidadRecibida) || 0;
+      lineas.push({ producto: recibida.producto, unidad: recibida.unidad || 'kg', cantidadDeclaradaVendedor: 0,
+        cantidadRecibidaBodega: cantidadRecibida, diferencia: Math.round(cantidadRecibida * 1000) / 1000,
+        desperdicioDeclarado: 0, motivoDiferenciaBodega: recibida.motivoDiferenciaBodega || null });
+    }
+    const estadoRecepcion = String(recepcion?.estado || (cierre.recibidoEn ? 'Recibido' : 'Pendiente'));
+    const recibido = Boolean(cierre.recibidoEn && recepcion && ['Recibido', 'En cuarentena'].includes(estadoRecepcion));
+    const diferencias = lineas.filter((linea: any) => linea.diferencia != null && Math.abs(linea.diferencia) > 0.001);
+    return {
+      estado: estadoRecepcion === 'En revisión' ? 'Diferencia pendiente de aprobación'
+        : estadoRecepcion === 'En cuarentena' ? 'Recibido en cuarentena'
+        : !recibido ? 'Pendiente de conteo de Bodega'
+        : diferencias.length ? 'Diferencia por revisar' : 'Coincide',
+      estadoRecepcion,
+      declaradoPor: declaracion.responsable || cierre.declaradaPor || declaracion.declaradoPor || null,
+      declaradoEn: cierre.declaradaEn || declaracion.declaradoEn || null,
+      recibidoPor: recepcion?.responsable || cierre.recibidoPor || null,
+      recibidoEn: cierre.recibidoEn || null,
+      lineas,
+      desperdicio: Array.isArray(declaracion.desperdicio) ? declaracion.desperdicio : [],
+      diferencias,
+    };
   }
 
   app.get("/api/logistica/cuadre-central", requirePermission('inventario_bodega', 'view'), async (req, res) => {
@@ -1495,10 +1714,12 @@ export function registrarRutasCajaCustodia(
         return res.status(409).json({ error: "La caja aún no ha cerrado el día (fin de día pendiente en el dispositivo del vendedor)" });
       }
       const cuadre = cuadreGuiaData(ctx.guia, ctx.camion, ctx.ventas, ctx.retornos, ctx.etiquetasGuia, ctx.stockCamion, ctx.detalleCarga, ctx.desperdiciosGuia, ctx.catalogo, ctx.cuarentenas);
+      const controlCruzado = compararDeclaracionRuta(ctx.cierreInventario);
       const tieneRetornoRechazado = cuadre.retornoRechazado > 0;
-      res.json({ success: true, puedeCuadrar: !cuadre.tieneRetornosPendientes && !tieneRetornoRechazado && cuadre.saldoBajoCustodiaCamion <= 0.0001,
-        requiereAprobacion: cuadre.tieneDiferencias || cuadre.tieneRetornosPendientes || tieneRetornoRechazado || cuadre.conversionesPendientes.length > 0 || cuadre.merma > TOLERANCIA_MERMA_DEFAULT * cuadre.cargado,
-        toleranciaMermaDefault: TOLERANCIA_MERMA_DEFAULT, cuadre });
+      const recepcionListaParaCuadre = !controlCruzado || ['Recibido', 'En cuarentena'].includes(String(controlCruzado.estadoRecepcion));
+      res.json({ success: true, puedeCuadrar: !cuadre.tieneRetornosPendientes && !tieneRetornoRechazado && cuadre.saldoBajoCustodiaCamion <= 0.0001 && recepcionListaParaCuadre,
+        requiereAprobacion: cuadre.tieneDiferencias || cuadre.tieneRetornosPendientes || tieneRetornoRechazado || cuadre.conversionesPendientes.length > 0 || cuadre.merma > TOLERANCIA_MERMA_DEFAULT * cuadre.cargado || Boolean(controlCruzado && (!recepcionListaParaCuadre || controlCruzado.diferencias.length)),
+        toleranciaMermaDefault: TOLERANCIA_MERMA_DEFAULT, cuadre, controlCruzado });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -1542,6 +1763,11 @@ export function registrarRutasCajaCustodia(
         }
         const stockCamion = camion ? await tx.query.inventario.findMany({ where: eq(inventario.ubicacion, camion.nombre) }) : [];
         const cuadre = cuadreGuiaData(guia, camion, ventas, retornosFinales, etiquetasGuia, stockCamion, detalleCarga, desperdiciosGuia, inner.catalogo, inner.cuarentenas);
+        const controlCruzado = compararDeclaracionRuta(inner.cierreInventario);
+        if (controlCruzado && !['Recibido', 'En cuarentena'].includes(String(controlCruzado.estadoRecepcion))) {
+          throw new ApiError(409, 'Bodega debe completar o resolver primero el conteo físico independiente de la devolución de ruta.');
+        }
+        const descuadreDeclaracion = Boolean(controlCruzado?.diferencias?.length);
         if (cuadre.conversionesPendientes.length) {
           resultado.advertenciasConversion = cuadre.conversionesPendientes;
         }
@@ -1601,21 +1827,24 @@ export function registrarRutasCajaCustodia(
         const descuadreFisico = cuadre.tieneDiferencias;
         const conversionPendiente = cuadre.conversionesPendientes.length > 0;
         const excedeMerma = cuadre.merma > tolerancia * cuadre.cargado;
-        const requiereAprobacion = descuadreFisico || cuadre.tieneRetornosPendientes || conversionPendiente || excedeMerma;
+        const requiereAprobacion = descuadreFisico || cuadre.tieneRetornosPendientes || conversionPendiente || excedeMerma || descuadreDeclaracion;
 
         let aprobacionId: string | null = null;
         if (requiereAprobacion) {
-          const tipo = cuadre.tieneRetornosPendientes ? 'RetornoPendiente' : (descuadreFisico || conversionPendiente ? 'DiferenciaCuadre' : 'MermaDescuadre');
+          const tipo = cuadre.tieneRetornosPendientes ? 'RetornoPendiente' : (descuadreFisico || conversionPendiente || descuadreDeclaracion ? 'DiferenciaCuadre' : 'MermaDescuadre');
           const descripcion = cuadre.tieneRetornosPendientes
             ? `Quedan ${cuadre.retornoPendiente} cartones pendientes de aceptación en Bodega en la guía ${guia.consecutivo}.`
-            : (descuadreFisico || conversionPendiente
-              ? `Diferencias pendientes en guía ${guia.consecutivo}: ${cuadre.diferencias.map((d: any) => `${d.tipo === 'positivo' ? 'faltan' : 'sobran'} ${d.cantidad} ${d.unidad} de ${d.producto}`).join('; ')}${conversionPendiente ? `; falta factor kg/cartón para ${cuadre.conversionesPendientes.map((c: any) => c.producto).join(', ')}` : ''}`
+            : (descuadreFisico || conversionPendiente || descuadreDeclaracion
+              ? `Diferencias pendientes en guía ${guia.consecutivo}: ${[
+                ...cuadre.diferencias.map((d: any) => `${d.tipo === 'positivo' ? 'faltan' : 'sobran'} ${d.cantidad} ${d.unidad} de ${d.producto}`),
+                ...(controlCruzado?.diferencias || []).map((d: any) => `Vendedor declaró ${d.cantidadDeclaradaVendedor} y Bodega recibió ${d.cantidadRecibidaBodega} ${d.unidad} de ${d.producto}`),
+              ].join('; ')}${conversionPendiente ? `; falta factor kg/cartón para ${cuadre.conversionesPendientes.map((c: any) => c.producto).join(', ')}` : ''}`
               : `Merma registrada ${cuadre.merma}ct (${(cuadre.mermaPct * 100).toFixed(2)}%) excede tolerancia ${(tolerancia * 100).toFixed(1)}% en guía ${guia.consecutivo}`);
           aprobacionId = crypto.randomUUID();
           await tx.insert(aprobaciones).values({
             id: aprobacionId, tipo, modulo: 'Logistica', referenciaId: guia.id,
             solicitudUsuario: usuarioId, descripcion,
-            datos: JSON.stringify({ cuadre, motivoMerma: mermaMotivo || null, toleranciaMerma: tolerancia }),
+            datos: JSON.stringify({ cuadre, controlCruzado, motivoMerma: mermaMotivo || null, toleranciaMerma: tolerancia }),
             estado: 'Pendiente', fechaSolicitud: new Date().toISOString()
           });
           await tx.update(guias_despacho)
@@ -1635,6 +1864,7 @@ export function registrarRutasCajaCustodia(
 
         resultado.estado = requiereAprobacion ? 'CerradaConDiferencia' : 'Cerrada';
         resultado.cuadre = cuadre;
+        resultado.controlCruzado = controlCruzado;
         resultado.descuadreFisico = descuadreFisico;
         resultado.excedeMerma = excedeMerma;
         resultado.desperdicios = desperdiciosRegistrados;
@@ -1670,6 +1900,7 @@ export function registrarRutasCajaCustodia(
           : `Guía con diferencia — solicitud de aprobación ${resultado.aprobacion ? resultado.aprobacion.tipo : ''} creada. El siguiente despacho del camión queda bloqueado hasta resolverla`,
         estado: resultado.estado,
         cuadre: resultado.cuadre,
+        controlCruzado: resultado.controlCruzado || null,
         aprobacion: resultado.aprobacion || null,
         desperdicios: resultado.desperdicios,
         retornosRecibidos: resultado.retornosRecibidos,

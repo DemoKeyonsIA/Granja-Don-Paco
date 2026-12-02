@@ -327,6 +327,13 @@ export const cierres_caja_ruta = sqliteTable('cierres_caja_ruta', {
   estado: text('estado').notNull().default('PendienteConteo'),
   aprobacionId: text('aprobacion_id'),
   creadoEn: text('creado_en').notNull(),
+  // Declaración del vendedor y conteo físico independiente de Bodega.
+  declaracionInventarioJson: text('declaracion_inventario_json'),
+  declaradaPor: text('declarada_por'),
+  declaradaEn: text('declarada_en'),
+  recepcionInventarioJson: text('recepcion_inventario_json'),
+  recibidoPor: text('recibido_por'),
+  recibidoEn: text('recibido_en'),
 });
 
 export const depositos_caja = sqliteTable('depositos_caja', {

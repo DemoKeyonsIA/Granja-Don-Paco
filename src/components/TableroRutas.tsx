@@ -499,11 +499,55 @@ export default function TableroRutas({ currentUser }: TableroRutasProps) {
                   </div>
                 )}
 
+                {previewCuadre.controlCruzado && (
+                  <section className="rounded-xl p-3 space-y-3" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }} aria-label="Control cruzado de devolución de ruta">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>Declaración del vendedor y conteo de Bodega</p>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>El original de cada conteo queda en el historial de auditoría.</p>
+                      </div>
+                      <span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: ['Coincide', 'Recibido en cuarentena'].includes(previewCuadre.controlCruzado.estado) ? 'var(--status-success-soft)' : ['Pendiente de conteo de Bodega', 'Diferencia pendiente de aprobación'].includes(previewCuadre.controlCruzado.estado) ? 'var(--status-warning-soft)' : 'var(--status-danger-soft)', color: 'var(--text-primary)' }}>
+                        {previewCuadre.controlCruzado.estado}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {previewCuadre.controlCruzado.lineas.map((linea: any) => (
+                        <div key={`${linea.producto}-${linea.unidad}`} className="rounded-lg p-2.5" style={{ background: 'var(--bg-muted)' }}>
+                          <p className="text-xs font-extrabold" style={{ color: 'var(--text-primary)' }}>{linea.producto}</p>
+                          <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                            <div><p style={{ color: 'var(--text-muted)' }}>Vendedor</p><p className="font-bold" style={{ color: 'var(--text-primary)' }}>{linea.cantidadDeclaradaVendedor} {linea.unidad}</p></div>
+                            <div><p style={{ color: 'var(--text-muted)' }}>Bodega</p><p className="font-bold" style={{ color: 'var(--text-primary)' }}>{linea.cantidadRecibidaBodega == null ? 'Pendiente' : `${linea.cantidadRecibidaBodega} ${linea.unidad}`}</p></div>
+                            <div><p style={{ color: 'var(--text-muted)' }}>Diferencia</p><p className="font-bold" style={{ color: linea.diferencia != null && Math.abs(linea.diferencia) > 0.001 ? 'var(--status-danger)' : 'var(--text-primary)' }}>{linea.diferencia == null ? '—' : `${linea.diferencia} ${linea.unidad}`}</p></div>
+                          </div>
+                          {Number(linea.desperdicioDeclarado) > 0 && <p className="mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>Desperdicio reportado: {linea.desperdicioDeclarado} {linea.unidad}</p>}
+                          {linea.motivoDiferenciaBodega && <p className="mt-2 text-xs" style={{ color: 'var(--status-warning)' }}>Nota de Bodega: {linea.motivoDiferenciaBodega}</p>}
+                        </div>
+                      ))}
+                    </div>
+                    {previewCuadre.controlCruzado.desperdicio?.length > 0 && <div className="border-t pt-2" style={{ borderColor: 'var(--border-default)' }}>
+                      <p className="mb-1 text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Desperdicio y motivo reportados por el vendedor</p>
+                      {previewCuadre.controlCruzado.desperdicio.map((item: any, i: number) => <p key={`${item.producto}-${i}`} className="text-xs" style={{ color: 'var(--text-muted)' }}>{item.producto} · {item.cantidad} {item.unidad} · {item.motivo}</p>)}
+                    </div>}
+                    <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {previewCuadre.controlCruzado.declaradoEn ? `Declaró ${previewCuadre.controlCruzado.declaradoPor || 'vendedor'} · ${new Date(previewCuadre.controlCruzado.declaradoEn).toLocaleString('es-CR')}` : 'Declaración del vendedor pendiente'}
+                      {previewCuadre.controlCruzado.recibidoEn ? ` · Contó ${previewCuadre.controlCruzado.recibidoPor || 'Bodega'} · ${new Date(previewCuadre.controlCruzado.recibidoEn).toLocaleString('es-CR')}` : ''}
+                    </p>
+                  </section>
+                )}
+
                 {previewCuadre.requiereAprobacion && (
                   <div className="rounded-xl px-3 py-2.5 flex items-start gap-2 text-xs font-bold" style={{ background: 'var(--status-danger-soft)', color: 'var(--status-danger)', border: '1px solid var(--status-danger)' }}>
                     <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                     <span>
-                      {previewCuadre.cuadre.tieneRetornosPendientes
+                      {previewCuadre.controlCruzado?.estado === 'Pendiente de conteo de Bodega'
+                        ? 'Bodega aún debe registrar su conteo físico independiente antes del cuadre.'
+                        : previewCuadre.controlCruzado?.estado === 'Diferencia pendiente de aprobación'
+                        ? 'El reconteo confirmó una diferencia entre el saldo del sistema y la cantidad física. Resuelva la revisión de inventario antes de cerrar la ruta.'
+                        : previewCuadre.controlCruzado?.estado === 'Recibido en cuarentena'
+                        ? 'La diferencia fue aprobada y el producto quedó retenido en cuarentena. Revise la diferencia con la declaración del vendedor antes de completar el cierre.'
+                        : previewCuadre.controlCruzado?.diferencias?.length
+                        ? `El vendedor y Bodega reportan cantidades distintas en ${previewCuadre.controlCruzado.diferencias.length} producto(s). Revise cada diferencia antes de aprobar el cierre.`
+                        : previewCuadre.cuadre.tieneRetornosPendientes
                         ? `Hay ${previewCuadre.cuadre.retornoPendiente} ct pendientes de aceptación de Bodega.`
                         : previewCuadre.cuadre.retornoRechazado > 0
                         ? `Hay ${previewCuadre.cuadre.retornoRechazado} ct de retornos rechazados que siguen bajo custodia.`
