@@ -838,18 +838,32 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
     );
     return <div className="space-y-3">{ordenesCarga.map(orden => {
       const total = Number(orden.totalKg ?? orden.totalCartones ?? orden.detalle.reduce((s, item) => s + Number(item.pesoNeto || 0), 0));
-      return <article key={orden.id} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+      const tituloOrden = `orden-carga-${orden.id}`;
+      const tituloCarga = `productos-carga-${orden.id}`;
+      return <article key={orden.id} aria-labelledby={tituloOrden} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
         <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><Truck className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} /></div>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><Truck className="h-5 w-5" aria-hidden="true" style={{ color: 'var(--brand-primary)' }} /></div>
           <div className="min-w-0 flex-1">
-            <p className="text-base font-extrabold" style={{ color: 'var(--text-primary)' }}>{orden.rutaNombre || 'Ruta asignada'}</p>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{orden.camionNombre}</p>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{orden.consecutivo}{orden.vendedorNombre ? ` · ${orden.vendedorNombre}` : ''}</p>
+            <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Orden de carga</p>
+            <h3 id={tituloOrden} className="mt-0.5 break-words text-base font-extrabold" style={{ color: 'var(--text-primary)' }}>{orden.consecutivo}</h3>
           </div>
-          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Por cargar</span>
+          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Pendiente</span>
         </div>
+
+        <dl className="mt-3 grid grid-cols-2 gap-2">
+          <div className="min-w-0 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+            <dt className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>Ruta</dt>
+            <dd className="mt-1 break-words text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{orden.rutaNombre || 'Ruta asignada'}</dd>
+          </div>
+          <div className="min-w-0 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+            <dt className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>Camión</dt>
+            <dd className="mt-1 break-words text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{orden.camionNombre || 'Sin camión asignado'}</dd>
+          </div>
+        </dl>
+        {orden.vendedorNombre && <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Vendedor: {orden.vendedorNombre}</p>}
+
         <div className="mt-4 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Productos y cantidades</p>
+          <h4 id={tituloCarga} className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Carga solicitada · {orden.detalle.length} producto{orden.detalle.length === 1 ? '' : 's'}</h4>
           <div className="mt-2 space-y-2">
             {orden.detalle.map(item => <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
               <span className="min-w-0" style={{ color: 'var(--text-primary)' }}>{item.producto}</span>
@@ -861,13 +875,13 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
             <strong className="text-lg tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)} kg</strong>
           </div>
         </div>
-        <label className="mt-4 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl p-3 text-sm font-semibold" style={{ background: 'var(--bg-elevated, var(--bg-muted))', color: 'var(--text-primary)' }}>
-          <input type="checkbox" checked={Boolean(confirmacionesCarga[orden.id])} onChange={event => setConfirmacionesCarga(prev => ({ ...prev, [orden.id]: event.target.checked }))} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand-primary)]" />
-          <span>Confirmo que cargué estos productos y kilos en el camión.</span>
+        <label className="mt-4 flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-semibold" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
+          <input type="checkbox" aria-label={`Confirmo que cargué la orden ${orden.consecutivo} en el camión ${orden.camionNombre || ''}`} checked={Boolean(confirmacionesCarga[orden.id])} onChange={event => setConfirmacionesCarga(prev => ({ ...prev, [orden.id]: event.target.checked }))} className="h-6 w-6 shrink-0 accent-[var(--brand-primary)]" />
+          <span className="leading-snug">Confirmo que la orden está cargada en el camión.</span>
         </label>
         <button type="button" disabled={confirmandoCargaId !== null || !confirmacionesCarga[orden.id]} onClick={() => void confirmarCargaRuta(orden)}
-          className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
-          {confirmandoCargaId === orden.id ? <SpinnerConTexto>Guardando…</SpinnerConTexto> : 'Confirmar carga del camión'}
+          className="mt-3 min-h-14 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+          {confirmandoCargaId === orden.id ? <SpinnerConTexto>Confirmando carga…</SpinnerConTexto> : confirmacionesCarga[orden.id] ? 'Confirmar carga en el camión' : 'Marca la casilla para confirmar'}
         </button>
       </article>;
     })}</div>;
