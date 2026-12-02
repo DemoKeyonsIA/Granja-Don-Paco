@@ -793,8 +793,17 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
           <div className="min-w-0 flex-1">
             <h3 className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{retorno.producto}</h3>
             <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{tipoRetorno}</p>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{retorno.rutaNombre || 'Ruta'}{retorno.camionNombre ? ` · ${retorno.camionNombre}` : ''}</p>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{retorno.guiaConsecutivo ? `Guía ${retorno.guiaConsecutivo} · ` : ''}{fecha.fecha}{retorno.responsable ? ` · ${retorno.responsable}` : ''}</p>
+            <dl className="mt-2 grid grid-cols-2 gap-2">
+              <div className="min-w-0 rounded-lg px-2.5 py-2" style={{ background: 'var(--bg-muted)' }}>
+                <dt className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Ruta</dt>
+                <dd className="mt-0.5 break-words text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{retorno.rutaNombre || 'Ruta sin identificar'}</dd>
+              </div>
+              <div className="min-w-0 rounded-lg px-2.5 py-2" style={{ background: 'var(--bg-muted)' }}>
+                <dt className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Camión</dt>
+                <dd className="mt-0.5 break-words text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{retorno.camionNombre || 'Camión sin identificar'}</dd>
+              </div>
+            </dl>
+            <p className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>{retorno.guiaConsecutivo ? `Guía ${retorno.guiaConsecutivo} · ` : ''}{fecha.fecha}{retorno.responsable ? ` · ${retorno.responsable}` : ''}</p>
           </div>
           <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: retorno.estado === 'RechazadoBodega' ? 'var(--status-warning-soft)' : 'var(--status-info-soft)', color: 'var(--text-primary)' }}>{retorno.estado === 'RechazadoBodega' ? 'Recontar' : 'Pendiente'}</span>
         </div>
@@ -911,7 +920,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
         <div className="mb-4 rounded-xl px-4 py-3 text-sm" role="status" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
           {vistaTrabajo === 'cargas' && <><strong>Recepción de granja.</strong> Registra los huevos que llegaron; al confirmar, se suman al inventario de Bodega.</>}
           {vistaTrabajo === 'rutas' && <><strong>Despacho a ruta.</strong> Carga el camión con los productos asignados; al confirmar, salen de Bodega y pasan al inventario del camión.</>}
-          {vistaTrabajo === 'retornos' && <><strong>Devolución de ruta.</strong> Registra los huevos que regresan; al confirmar, los aceptados vuelven al inventario de Bodega.</>}
+          {vistaTrabajo === 'retornos' && <><strong>La ruta viene asociada a la guía.</strong> Revisa la ruta y el camión antes de contar; los kilos aceptados vuelven al inventario de Bodega.</>}
         </div>
 
         {vistaTrabajo === 'rutas' ? renderOrdenesRuta() : vistaTrabajo === 'retornos' ? renderRetornos() : errorCarga && !cargando ? (
