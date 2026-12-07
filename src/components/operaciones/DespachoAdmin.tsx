@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Truck, ScanLine, RefreshCw, Boxes, Printer, ArrowDownToLine, X, Plus, Trash2 } from 'lucide-react';
 import { User } from '../../types';
 import { cn } from '../../lib/utils';
@@ -22,12 +22,15 @@ export default function DespachoAdmin({ currentUser, onRefresh }: Props) {
   const [tab, setTab] = useState<'emitir' | 'alistar'>('emitir');
   const [remisiones, setRemisiones] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const remisionSolicitudRef = useRef<{ huella: string; id: string } | null>(null);
+  const alistamientoSolicitudRef = useRef<{ huella: string; id: string } | null>(null);
 
   const [showTraslado, setShowTraslado] = useState(false);
   const [lineasTraslado, setLineasTraslado] = useState<LineaTraslado[]>([{ producto: '', cantidad: 0, unidad: 'kg' }]);
   const [camionTraslado, setCamionTraslado] = useState('');
   const [camioneroTraslado, setCamioneroTraslado] = useState('');
   const [isSubmittingTraslado, setIsSubmittingTraslado] = useState(false);
+  const trasladoCargaRef = useRef<{ huella: string; cargaId: string } | null>(null);
   const [stockGranja, setStockGranja] = useState<StockGranja[]>([]);
   const [catalogoKilos, setCatalogoKilos] = useState<ProductoCatalogoParaKilos[]>([]);
   const [camiones, setCamiones] = useState<any[]>([]);
@@ -60,7 +63,7 @@ export default function DespachoAdmin({ currentUser, onRefresh }: Props) {
       setCamiones(cams || []);
       setUsuariosTraslado(usrs || []);
       setGranjasLista(grs || []);
-      setGranjaId(prev => ((grs || []).some((g: any) => g.nombre === prev) ? prev : (grs?.[0]?.nombre || prev)));
+      setGranjaId(prev => ((grs || []).some((g: any) => g.id === prev) ? prev : (grs?.[0]?.id || prev)));
     }).catch((error: any) => toast.error(`No se pudieron cargar los datos para remitir. ${error.message || 'Revisa permisos y conexión.'}`));
   }, [showTraslado, tab, currentUser.id]);
 
@@ -85,6 +88,10 @@ export default function DespachoAdmin({ currentUser, onRefresh }: Props) {
     const u = singularUnidad(stock.unidad);
 
     if (l.unidad === 'kg') {
+      if (stock.unidad === 'kg') {
+        if (l.cantidad > stock.cantidad) return { ok: false, nota: `Solo quedan ${stock.cantidad} kg en Granja`, origen: l.cantidad, kg: null };
+        return { ok: true, origen: l.cantidad, kg: redondear2(l.cantidad), nota: `${redondear2(l.cantidad)} kg` };
+      }
       if (factor === null) return { ok: false, nota: 'Este producto no tiene kilos por unidad en el catálogo', origen: 0, kg: null };
       const origen = Math.round(l.cantidad / factor);
       if (origen < 1) return { ok: false, nota: `No alcanza ni 1 ${u}`, origen: 0, kg: null };
@@ -107,19 +114,26 @@ export default function DespachoAdmin({ currentUser, onRefresh }: Props) {
     const validas = lineasTraslado.filter(l => l.producto && l.cantidad > 0);
     const responsable = nombreCamionero(camioneroTraslado);
     if (!validas.length || !responsable || (!camionTraslado && camiones.length)) return;
+    const lineasNormalizadas = validas.map(l => ({ producto: l.producto, cantidad: resumenLinea(l).origen, unidad: unidadesOrigen(l.producto) }));
+    const huella = JSON.stringify({ granjaId, camionId: camionTraslado, responsable, lineas: lineasNormalizadas });
+    if (!trasladoCargaRef.current || trasladoCargaRef.current.huella !== huella) {
+      trasladoCargaRef.current = { huella, cargaId: crypto.randomUUID() };
+    }
     setIsSubmittingTraslado(true);
     try {
       const res = await fetch('/api/operaciones/traslado', {
         method: 'POST', headers: sessionHeaders(currentUser.id, true),
         body: JSON.stringify({
+          granjaId,
+          cargaId: trasladoCargaRef.current.cargaId,
           responsable,
           camionId: camionTraslado || undefined,
-          creadoPorId: currentUser?.id,
-          lineas: validas.map(l => ({ producto: l.producto, cantidad: l.cantidad, unidad: l.unidad === 'kg' ? 'kg' : 'origen' })),
+          lineas: lineasNormalizadas,
         })
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Error registrando traslado'); }
       toast.success('Traslado a Bodega registrado.');
+      trasladoCargaRef.current = null;
       setLineasTraslado([{ producto: '', cantidad: 0, unidad: 'kg' }]);
       setCamionTraslado('');
       setCamioneroTraslado('');
@@ -189,29 +203,40 @@ const [producto, setProducto] = useState('Huevos - Grande');
   const emitir = async () => {
     const r = resumenEmitir();
     if (!r.ok) return toast.error(r.nota);
+    const payloadRemision = emitirUnidad === 'kg'
+      ? { granjaId, producto, cantidadKg: unidadesOrigen(producto) === 'kg' ? cantEmitir : redondear2(r.origen * (factorDe(producto) || 0)), lote, transporte }
+      : { granjaId, producto, cartones: r.origen, lote, transporte };
+    const huella = JSON.stringify(payloadRemision);
+    if (!remisionSolicitudRef.current || remisionSolicitudRef.current.huella !== huella) {
+      remisionSolicitudRef.current = { huella, id: crypto.randomUUID() };
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/operaciones/remision', {
         method: 'POST', headers: sessionHeaders(currentUser.id, true),
-        body: JSON.stringify(emitirUnidad === 'kg'
-          ? { granjaId, producto, cantidadKg: unidadesOrigen(producto) === 'kg' ? cantEmitir : redondear2(r.origen * (factorDe(producto) || 0)), lote, transporte, responsable: currentUser.name }
-          : { granjaId, producto, cartones: r.origen, lote, transporte, responsable: currentUser.name })
+        body: JSON.stringify({ ...payloadRemision, idempotencyKey: remisionSolicitudRef.current.id })
       });
-      if (res.ok) { toast.success('Guía de remisión emitida'); await fetchRemisiones(); setCantEmitir(0); onRefresh?.(); }
+      if (res.ok) { const data = await res.json(); remisionSolicitudRef.current = null; toast.success(data.duplicada ? 'La guía ya estaba emitida.' : 'Guía de remisión emitida'); await fetchRemisiones(); setCantEmitir(0); onRefresh?.(); }
       else { const d = await res.json(); toast.error(`Error: ${d.error}`); }
     } catch (e: any) { toast.error(`Error: ${e.message}`); }
     setLoading(false);
   };
 
   const alistar = async () => {
+    const payloadAlistamiento = { guiaId: guiaIdAlistar || null, producto, cantidadKg: Number(pesoAlistar), kgPorEtiqueta: 30, granjaOrigen, lote: loteAlistar, clasificacion: 'Grado A', pesoBruto: Number(pesoAlistar) };
+    const huella = JSON.stringify(payloadAlistamiento);
+    if (!alistamientoSolicitudRef.current || alistamientoSolicitudRef.current.huella !== huella) {
+      alistamientoSolicitudRef.current = { huella, id: crypto.randomUUID() };
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/operaciones/alistamiento', {
         method: 'POST', headers: sessionHeaders(currentUser.id, true),
-        body: JSON.stringify({ guiaId: guiaIdAlistar || null, producto, cantidadKg: Number(pesoAlistar), kgPorEtiqueta: 30, granjaOrigen, lote: loteAlistar, clasificacion: 'Grado A', pesoBruto: Number(pesoAlistar), responsable: currentUser.name })
+        body: JSON.stringify({ ...payloadAlistamiento, idempotencyKey: alistamientoSolicitudRef.current.id })
       });
       if (res.ok) {
         const d = await res.json();
+        alistamientoSolicitudRef.current = null;
         setUltimasEtiquetas(d.etiquetas || []);
         toast.success(`${d.message}`);
         await fetchRemisiones();
@@ -377,7 +402,7 @@ const [producto, setProducto] = useState('Huevos - Grande');
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div><label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Granja</label>
               <select value={granjaId} onChange={e => setGranjaId(e.target.value)} className={fieldStyle}>
-                {granjasLista.map((g: any) => <option key={g.id} value={g.nombre}>{g.nombre}</option>)}
+                {granjasLista.map((g: any) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
               </select></div>
             <div><label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Producto</label>
               <select value={producto} onChange={e => { const next = e.target.value; setProducto(next); if (next === 'Gallinaza') setEmitirUnidad('cartones'); else setEmitirUnidad('kg'); }} className={fieldStyle}>

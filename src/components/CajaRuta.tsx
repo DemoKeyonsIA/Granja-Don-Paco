@@ -77,6 +77,8 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
   const [proformaOrigenIdRuta, setProformaOrigenIdRuta] = useState<string | null>(null);
   const [clientePreseleccionadoDesdeEntrega, setClientePreseleccionadoDesdeEntrega] = useState(false);
   const [menuNuevaAccionAbierto, setMenuNuevaAccionAbierto] = useState(false);
+  const [vistaClientesRuta, setVistaClientesRuta] = useState<'pendientes' | 'completadas'>('pendientes');
+  const [entregaExpandidaId, setEntregaExpandidaId] = useState<string | null>(null);
   const [solicitudClienteAbierta, setSolicitudClienteAbierta] = useState(false);
   const [enviandoSolicitudCliente, setEnviandoSolicitudCliente] = useState(false);
   const [borradorCliente, setBorradorCliente] = useState({ nombre: '', tipo_documento: 'Fisica', documento_id: '', telefono: '', email: '', direccion: '' });
@@ -280,6 +282,27 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
     setPreviewTiqueteAbierto(true);
   };
 
+  const abrirAccionesDocumentoVenta = (venta: any, cliente: any) => {
+    setTiquete({
+      ...venta,
+      demo: false,
+      tiqueteConsecutivo: venta.tiqueteConsecutivo || venta.facturaConsecutivo || 'Documento de ruta',
+      fechaHora: venta.fechaHora || new Date().toISOString(),
+      cliente: { nombre: cliente?.nombre || cliente?.clienteNombre || 'Cliente', ...(venta.cliente || {}) },
+      camionNombre: guia?.camionNombre || '',
+      guiaConsecutivo: guia?.consecutivo || '',
+      vendedorNombre: currentUser.name,
+      subtotal: Number(venta.subtotal ?? venta.total ?? 0),
+      total: Number(venta.total || 0),
+      cantidadKg: Number(venta.cantidadKg ?? venta.cartones ?? 0),
+      precioUnitario: Number(venta.precioUnitario || 0),
+      mediosPago: venta.pagos || [],
+      tipoDocumento: venta.tipoDocumento || 'Tiquete',
+    });
+    setPreviewTiqueteAbierto(false);
+    setDocumentoCreado({ tipo: venta.tipoDocumento === 'Factura' ? 'Factura' : 'Tiquete', data: venta, cliente });
+  };
+
   const imprimirProformaRuta = (proforma: any, cliente: any, imprimir = false) => {
     const escapar = (valor: unknown) => String(valor ?? '').replace(/[&<>"']/g, (caracter) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[caracter] as string));
     const lineas = (proforma.detalles || []).map((linea: any) => `<tr><td>${escapar(linea.producto)}</td><td>${Number(linea.cantidad || 0).toLocaleString('es-CR')} kg</td><td>${fmtCRC(Number(linea.precio_unitario || 0))}</td><td>${fmtCRC(Number(linea.subtotal || 0))}</td></tr>`).join('');
@@ -395,6 +418,8 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
         setTiquete(data);
         setDocumentoCreado({ tipo: tipoDocumentoRuta, data, cliente: clienteSeleccionado });
         setVentas(prev => [...prev, { ...data, clienteId, estado: 'Emitida' }].sort((a: any, b: any) => String(a.tiqueteConsecutivo).localeCompare(String(b.tiqueteConsecutivo))));
+        setVistaClientesRuta('completadas');
+        setEntregaExpandidaId(String(clienteId));
         toast.success(`Venta registrada · ${tipoDocumentoRuta === 'Factura' ? 'factura electrónica' : 'tiquete electrónico'} ${data.documentoFiscalConsecutivo || ''} en Documentos`);
         resetPos();
         setPasoVenta(1);
@@ -556,6 +581,16 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
   const clientesRuta = (guia?.rutaOrden || []).length > 0 ? guia.rutaOrden : (guia?.clientesRuta || []);
   const clientesCompletadosIds = new Set(ventas.filter((venta: any) => venta.estado === 'Emitida' && venta.clienteId).map((venta: any) => String(venta.clienteId)));
   const clientesPorEntregar = clientesRuta.filter((cliente: any) => !clientesCompletadosIds.has(String(cliente.clienteId)));
+  const clientesCompletados = clientesRuta.map((cliente: any) => {
+    const ventasCliente = emitidas.filter((venta: any) => String(venta.clienteId) === String(cliente.clienteId));
+    return {
+      cliente,
+      ventas: ventasCliente,
+      kilos: ventasCliente.reduce((suma: number, venta: any) => suma + Number(venta.cantidadKg ?? venta.cartones ?? 0), 0),
+      total: ventasCliente.reduce((suma: number, venta: any) => suma + Number(venta.total || 0), 0),
+      ultimaVenta: ventasCliente.slice().sort((a: any, b: any) => String(b.fechaHora || '').localeCompare(String(a.fechaHora || '')))[0],
+    };
+  }).filter((resumen: any) => resumen.ventas.length > 0);
   const clienteSeleccionado = clientesRuta.find((c: any) => c.clienteId === clienteId);
   const correoClientePerfil = String(clienteSeleccionado?.email || clienteSeleccionado?.correo || '').trim();
   const correoClientePerfilValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoClientePerfil);
@@ -701,17 +736,21 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
 
       {guia?.estado === 'EnRuta' && !cajaCerrada && !ventaWizardAbierto && (
         <section className="seller-card-frame rounded-2xl p-4 sm:p-5" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }} aria-labelledby="clientes-pendientes-ruta">
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 id="clientes-pendientes-ruta" className="text-base font-extrabold" style={{ color: 'var(--text-primary)' }}>Entregas pendientes</h2>
-              <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>{clientesPorEntregar.length} {clientesPorEntregar.length === 1 ? 'cliente por atender' : 'clientes por atender'} en esta ruta</p>
+              <h2 id="clientes-pendientes-ruta" className="text-base font-extrabold" style={{ color: 'var(--text-primary)' }}>{esVendedorRuta ? 'Clientes de la ruta' : 'Entregas pendientes'}</h2>
+              <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>{vistaClientesRuta === 'pendientes' ? 'Selecciona un cliente para completar la entrega.' : 'Consulta lo entregado y sus documentos.'}</p>
             </div>
           </div>
-          {clientesPorEntregar.length > 0 ? (
+          {esVendedorRuta && <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl p-1" role="tablist" aria-label="Estado de entregas" style={{ background: 'var(--bg-muted)' }}>
+            <button type="button" role="tab" aria-selected={vistaClientesRuta === 'pendientes'} onClick={() => setVistaClientesRuta('pendientes')} className="min-h-10 rounded-lg px-2 text-xs font-bold" style={{ background: vistaClientesRuta === 'pendientes' ? 'var(--bg-card)' : 'transparent', color: vistaClientesRuta === 'pendientes' ? 'var(--brand-primary)' : 'var(--text-secondary)' }}>Por entregar <span className="ml-1 opacity-70">{clientesPorEntregar.length}</span></button>
+            <button type="button" role="tab" aria-selected={vistaClientesRuta === 'completadas'} onClick={() => setVistaClientesRuta('completadas')} className="min-h-10 rounded-lg px-2 text-xs font-bold" style={{ background: vistaClientesRuta === 'completadas' ? 'var(--bg-card)' : 'transparent', color: vistaClientesRuta === 'completadas' ? 'var(--brand-primary)' : 'var(--text-secondary)' }}>Completadas <span className="ml-1 opacity-70">{clientesCompletados.length}</span></button>
+          </div>}
+          {(!esVendedorRuta || vistaClientesRuta === 'pendientes') && clientesPorEntregar.length > 0 ? (
             <ul className="space-y-2">
               {clientesPorEntregar.map((cliente: any) => (
-                <li key={cliente.clienteId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3" style={{ background: 'var(--bg-page)', borderColor: 'var(--border-default)' }}>
-                  <div className="min-w-0">
+                <li key={cliente.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border p-3" style={{ background: 'var(--bg-page)', borderColor: 'var(--border-default)' }}>
+                  <div className="min-w-0 pr-1">
                     <p className="truncate text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{cliente.nombre || cliente.clienteNombre || 'Cliente'}</p>
                     {(cliente.ventanaIni || cliente.ventanaFin) && <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>Horario {cliente.ventanaIni || '—'}–{cliente.ventanaFin || '—'}</p>}
                   </div>
@@ -724,9 +763,32 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : (!esVendedorRuta || vistaClientesRuta === 'pendientes') ? (
             <p className="rounded-xl p-3 text-sm" style={{ background: 'var(--bg-muted)', color: 'var(--text-secondary)' }}>{clientesRuta.length === 0 ? 'Esta ruta no tiene clientes asignados.' : 'Ya completaste la entrega a todos los clientes de esta ruta.'}</p>
-          )}
+          ) : clientesCompletados.length > 0 ? <div className="space-y-2">
+            {clientesCompletados.map((resumen: any) => {
+              const clienteIdResumen = String(resumen.cliente.clienteId);
+              const expandido = entregaExpandidaId === clienteIdResumen;
+              return <article key={clienteIdResumen} className="overflow-hidden rounded-xl border" style={{ background: 'var(--bg-page)', borderColor: 'var(--border-default)' }}>
+                <button type="button" aria-expanded={expandido} onClick={() => setEntregaExpandidaId(expandido ? null : clienteIdResumen)} className="flex min-h-[76px] w-full items-center justify-between gap-3 px-3 py-3 text-left">
+                  <span className="min-w-0"><span className="block truncate text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{resumen.cliente.nombre || resumen.cliente.clienteNombre || 'Cliente'}</span><span className="mt-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>Entrega completada{resumen.ultimaVenta?.fechaHora ? ` · ${fmtHora(resumen.ultimaVenta.fechaHora)}` : ''} · {resumen.kilos.toLocaleString('es-CR', { maximumFractionDigits: 2 })} kg</span></span>
+                  <span className="shrink-0 text-right"><span className="block text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{fmtCRC(resumen.total)}</span><span className="mt-1 block text-[11px]" style={{ color: 'var(--text-muted)' }}>{resumen.ventas.length} documento{resumen.ventas.length === 1 ? '' : 's'}</span></span>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-bold" style={{ background: 'var(--bg-muted)', color: 'var(--brand-primary)' }} aria-hidden="true">{expandido ? '−' : '+'}</span>
+                </button>
+                {expandido && <div className="space-y-2 border-t p-3" style={{ borderColor: 'var(--border-default)' }}>
+                  {resumen.ventas.map((venta: any) => <div key={venta.ventaId || venta.tiqueteConsecutivo || venta.facturaId} className="rounded-lg p-3" style={{ background: 'var(--bg-muted)' }}>
+                    <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-xs font-extrabold" style={{ color: 'var(--text-primary)' }}>{venta.tipoDocumento === 'Factura' ? 'Factura electrónica' : venta.tipoDocumento === 'Tiquete' ? 'Tiquete electrónico' : 'Documento de venta'}</p><p className="mt-0.5 truncate text-xs font-semibold" style={{ color: 'var(--brand-primary)' }}>{venta.documentoFiscalConsecutivo || venta.tiqueteConsecutivo || venta.facturaConsecutivo || 'Documento'}</p></div><strong className="shrink-0 text-xs" style={{ color: 'var(--text-primary)' }}>{fmtCRC(Number(venta.total || 0))}</strong></div>
+                    <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{venta.producto} · {Number(venta.cantidadKg ?? venta.cartones ?? 0).toLocaleString('es-CR', { maximumFractionDigits: 2 })} kg</p>
+                    <button type="button" onClick={() => abrirAccionesDocumentoVenta(venta, resumen.cliente)} className="mt-2 min-h-10 w-full rounded-lg border px-3 text-xs font-bold" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}><Eye className="mr-1 inline h-4 w-4" />Ver documento</button>
+                  </div>)}
+                  <button type="button" onClick={() => {
+                    setClienteId(clienteIdResumen); setProducto(''); setCantidadTexto('1'); setDescuentoTexto('0');
+                    setPagosVenta([{ metodo: 'Efectivo', monto: 'total' }]); setProformaOrigenIdRuta(null); setClientePreseleccionadoDesdeEntrega(true); setPasoVenta(1); setVentaWizardAbierto(true);
+                  }} className="min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-extrabold" style={{ background: 'var(--brand-action)', color: 'var(--text-on-action)' }}>Realizar nueva entrega</button>
+                </div>}
+              </article>;
+            })}
+          </div> : <p className="rounded-xl p-3 text-sm" style={{ background: 'var(--bg-muted)', color: 'var(--text-secondary)' }}>Aún no hay entregas completadas en esta ruta.</p>}
         </section>
       )}
 

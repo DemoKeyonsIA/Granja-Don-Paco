@@ -467,7 +467,7 @@ export function registrarRutasContabilidad(app: any, db: any, requirePermission:
       const keyOf = (producto: any, unidad: any, ubicacion: any) => `${String(producto || '').trim()}\u0000${String(unidad || '').trim()}\u0000${String(ubicacion || '').trim()}`;
       const ledger = new Map<string, { producto: string; unidad: string; ubicacion: string; cantidad: number }>();
       const ubicacionesConMovimientoNoClasificado = new Map<string, Set<string>>();
-      const tiposMovimientoConocidos = new Set(['Entrada Producción', 'Ingreso Manual', 'Ajuste Conteo Físico', 'Corrección Unidad Traslado', 'Corrección Unidad Remisión', 'Traslado', 'Recepción Bodega', 'Pérdida en Tránsito', 'Remisión', 'Venta', 'Retorno Camión', 'Aceptación Bodega', 'Retorno Sobrante Camión', 'Retorno a Cuarentena', 'Ajuste Conteo Positivo', 'Ajuste Conteo Negativo', 'Ajuste Peso Etiqueta', 'Liberación Cuarentena', 'Merma Ruta', 'Despacho demo a ruta']);
+      const tiposMovimientoConocidos = new Set(['Entrada Producción', 'Ingreso Manual', 'Ajuste Conteo Físico', 'Corrección Unidad Traslado', 'Corrección Unidad Remisión', 'Traslado', 'Recepción Bodega', 'Pérdida en Tránsito', 'Diferencia pendiente de conciliación', 'Remisión', 'Venta', 'Retorno Camión', 'Aceptación Bodega', 'Retorno Sobrante Camión', 'Retorno a Cuarentena', 'Ajuste Conteo Positivo', 'Ajuste Conteo Negativo', 'Ajuste Peso Etiqueta', 'Liberación Cuarentena', 'Merma Ruta', 'Despacho demo a ruta']);
       const add = (producto: any, unidad: any, ubicacion: any, cantidad: number) => {
         // Endpoints such as Cliente, Merma, Venta, suppliers and count-source
         // labels are events/destinations, not physical stock locations.

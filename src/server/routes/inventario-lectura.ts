@@ -24,6 +24,10 @@ export function registrarRutasLecturaInventario(app: any, db: any, requirePermis
   // GET /api/inventario/movimientos — enriquecido con camión/guía/estado/responsable para el árbol día → camión → eventos
   app.get("/api/inventario/movimientos", requirePermission ? requirePermission(['inventario_bodega', 'tablero_operativo'], 'view') : undefined, async (req, res) => {
     try {
+      const usuario = (req as any).usuario;
+      if (tieneRol(usuario, 'Bodeguero') && !tieneRol(usuario, 'Admin')) {
+        return res.status(403).json({ error: 'El historial de cantidades y diferencias es de consulta administrativa.' });
+      }
       const [movimientos, guiasData, camionesData, trasladosData, recepcionesData, remisionesData, usersData, granjasData, etiquetasData] =
         await Promise.all([
           db.query.movimientosInventario.findMany(),
@@ -120,6 +124,7 @@ export function registrarRutasLecturaInventario(app: any, db: any, requirePermis
           ...(correccionPeso ? { cantidadOriginal: mv.cantidad, unidadOriginal: mv.unidad, cantidad: correccionPeso.cantidad, unidad: 'kg', pesoKgCorregido: true, fechaCorreccionPeso: correccionPeso.fecha } : {}),
           ...(correccionPesoRemision ? { cantidadOriginal: mv.cantidad, unidadOriginal: mv.unidad, cantidad: correccionPesoRemision.cantidad, unidad: 'kg', pesoKgCorregido: true, fechaCorreccionPeso: correccionPesoRemision.fecha } : {}),
           estado,
+          cargaId: traslado?.cargaId || null,
           reportadoPor,
           guiaId,
           consecutivo: consecutivo || remisionAsociada?.consecutivo || null,

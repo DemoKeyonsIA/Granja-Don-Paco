@@ -238,6 +238,7 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
   // alertas de custodia se refrescan cada 15 s en vez de congelarse al montar.
   const { guias: guiasTablero, loading: cargandoTablero } = useTablero(currentUser.id);
   const [alertasDiferencia, setAlertasDiferencia] = useState<any[]>([]);
+  const [recepcionesComparacion, setRecepcionesComparacion] = useState<any[]>([]);
   const [retornosPendientes, setRetornosPendientes] = useState<any[]>([]);
   const [procesandoRetorno, setProcesandoRetorno] = useState<string | null>(null);
   const [cantidadRecibidaRetorno, setCantidadRecibidaRetorno] = useState<Record<string, string>>({});
@@ -430,6 +431,7 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
       const res = await fetch('/api/operaciones/recepciones', { headers: sessionHeaders(currentUser.id) });
         if (res.ok) {
           const recepciones = await res.json();
+          setRecepcionesComparacion(Array.isArray(recepciones) ? recepciones : []);
           // Filtro por tipoDiferencia (la columna canónica) y no por esPosibleRobo (nombre
           // heredado): así la UI no depende de un campo que afirma una conclusión.
           setAlertasDiferencia((recepciones || []).filter((r: any) => ['alerta', 'sobrante'].includes(r.tipoDiferencia)));
@@ -456,30 +458,64 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
       const fechaClave = String(m.fecha || '').slice(0, 10);
       const llave = m.tipo === 'Remisión'
         ? `remision:${m.referencia_id || m.id}`
-        : `traslado:${m.camionId || m.camionNombre || m.vehiculo || 'camion'}:${fechaClave}`;
+        : m.cargaId
+          ? `traslado:${m.cargaId}`
+          : `traslado:${m.camionId || m.camionNombre || m.vehiculo || 'camion'}:${fechaClave}`;
       if (!byViaje.has(llave)) byViaje.set(llave, []);
       byViaje.get(llave)!.push(m);
     }
     const drafts = new Map(borradoresRecepcion.map(d => [d.id, d]));
+    const recepcionesPorMovimiento = new Map<string, any>();
+    recepcionesComparacion.forEach((recepcion: any) => {
+      if (recepcion.trasladoId) recepcionesPorMovimiento.set(String(recepcion.trasladoId), recepcion);
+      if (recepcion.guiaRemisionId) recepcionesPorMovimiento.set(String(recepcion.guiaRemisionId), recepcion);
+    });
     return Array.from(byViaje.entries()).map(([key, movs]) => {
       const ordenados = [...movs].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
       const pendientes = ordenados.filter(m => !['Recibido', 'RecibidoConDiferencia', 'Recibida', 'RecibidaConDiferencia', 'Alistada'].includes(String(m.estado)));
       const completados = pendientes.length === 0;
-      const borrador = drafts.get(key);
+      const legacyKey = `traslado:${ordenados[0].camionId || ordenados[0].camionNombre || ordenados[0].vehiculo || 'camion'}:${String(ordenados[0].fecha || '').slice(0, 10)}`;
+      const draftLegacy = drafts.get(legacyKey);
+      const referenciasDelGrupo = new Set(ordenados.map((m: any) => String(m.referencia_id || m.id)));
+      const referenciasBorradorLegacy = Array.isArray(draftLegacy?.referencias) ? draftLegacy.referencias.map(String) : [];
+      const borrador = drafts.get(key) || (referenciasBorradorLegacy.length && referenciasBorradorLegacy.every((id: string) => referenciasDelGrupo.has(id)) ? draftLegacy : undefined);
       const enRecepcion = !completados && (!!borrador || ordenados.some(m => ['Recibido', 'RecibidoConDiferencia', 'Recibida', 'RecibidaConDiferencia'].includes(String(m.estado))));
+      const rechazada = ordenados.some((m: any) => m.tipo !== 'Remisión' && m.estado === 'Rechazada');
+      const esperandoConfirmacionTransporte = ordenados.some((m: any) => m.tipo !== 'Remisión' && ['Pendiente', 'Rechazada'].includes(String(m.estado)));
       const movsActivos = completados ? ordenados : pendientes;
       const productosUnicos = Array.from(new Set(ordenados.map(m => m.producto)));
+      const cantidadesRecibidas = new Map<string, number>();
+      const cantidadesEsperadas = new Map<string, number>();
+      let requiereRevisionRecepcion = false;
+      for (const movimiento of ordenados) {
+        const recepcion = recepcionesPorMovimiento.get(String(movimiento.referencia_id || movimiento.id));
+        if (!recepcion) continue;
+        const unidad = String(movimiento.unidad || 'cartones');
+        const esperado = Number(unidad === 'kg'
+          ? recepcion.cantidadKgEsperada ?? recepcion.cantidadEsperada ?? movimiento.cantidad
+          : recepcion.cantidadEsperada ?? recepcion.cartonesEsperados ?? movimiento.cantidad);
+        const recibido = Number(unidad === 'kg'
+          ? recepcion.cantidadKgRecibida ?? recepcion.cantidadRecibida
+          : recepcion.cantidadRecibida ?? recepcion.cartonesRecibidos);
+        if (Number.isFinite(esperado)) cantidadesEsperadas.set(unidad, (cantidadesEsperadas.get(unidad) || 0) + esperado);
+        if (Number.isFinite(recibido)) cantidadesRecibidas.set(unidad, (cantidadesRecibidas.get(unidad) || 0) + recibido);
+        if (Number.isFinite(esperado) && Number.isFinite(recibido) && Math.abs(esperado - recibido) > 0.0001) requiereRevisionRecepcion = true;
+      }
+      const resumirCantidades = (cantidades: Map<string, number>) => Array.from(cantidades.entries())
+        .map(([unidad, cantidad]) => `${cantidad.toLocaleString('es-CR', { maximumFractionDigits: 2 })} ${unidad}`)
+        .join(' · ');
       return {
         key, camionNombre: ordenados[0].camionNombre || ordenados[0].transporte || ordenados[0].vehiculo || (ordenados[0].tipo === 'Remisión' ? `Remisión ${ordenados[0].consecutivo || String(ordenados[0].referencia_id || '').slice(0, 8)}` : 'Camión'),
         origen: ordenados[0].granjaOrigenNombre || (ordenados[0].origen === 'Granja' ? 'Granja' : ordenados[0].origen) || 'Granja',
         reportadoPorNombre: ordenados[0].reportadoPorNombre, fecha: ordenados[0].fecha, tipo: ordenados[0].tipo,
-        movs: movsActivos, movsTodos: ordenados, borrador, completados, enRecepcion,
+        movs: movsActivos, movsTodos: ordenados, borrador, completados, enRecepcion, esperandoConfirmacionTransporte, rechazada,
+        requiereRevisionRecepcion, resumenRecibido: resumirCantidades(cantidadesRecibidas), resumenEsperado: resumirCantidades(cantidadesEsperadas),
         totalKg: ordenados.filter(m => m.unidad === 'kg').reduce((sum, m) => sum + Number(m.cantidad || 0), 0),
         totalCantidad: ordenados.reduce((sum, m) => sum + Number(m.cantidad || 0), 0),
         productosUnicos, productos: productosUnicos.join(', '),
       };
     }).sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
-  }, [traslados, borradoresRecepcion]);
+  }, [traslados, borradoresRecepcion, recepcionesComparacion]);
   const gruposEnCamino = gruposEntradas.filter(g => !g.completados && !g.enRecepcion);
   const gruposEnRecepcion = gruposEntradas.filter(g => !g.completados && g.enRecepcion);
   const gruposCompletados = gruposEntradas.filter(g => g.completados);
@@ -1330,7 +1366,7 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
                 <h3 className="font-extrabold text-[var(--text-primary)]">Seguimiento de entradas</h3>
                 <p className="text-sm text-[var(--text-secondary)]">Ubica la carga y retoma su recepción cuando estés listo.</p>
               </div>
-              <span className="shrink-0 rounded-full bg-[var(--brand-primary-soft)] px-3 py-1.5 text-sm font-bold text-[var(--text-primary)]">{gruposEntradas.length} cargas</span>
+              <span className="shrink-0 rounded-full bg-[var(--brand-primary-soft)] px-3 py-1.5 text-sm font-bold text-[var(--text-primary)]">{gruposEntradas.length} {gruposEntradas.length === 1 ? 'carga' : 'cargas'}</span>
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)]">
@@ -1364,12 +1400,12 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
                 </div>
               ) : <div className="divide-y divide-[var(--border-default)]">{gruposFiltrados.map(grupo => {
                 const requierePeso = grupo.movs.some((m: any) => /huevo/i.test(String(m.producto)) && m.unidad !== 'kg');
-                const etapa = grupo.completados ? 'Completado' : grupo.enRecepcion ? 'En recepción' : 'En camino';
-                const etapaStyle = grupo.completados ? 'bg-[var(--status-success-soft)] text-[var(--status-success)]' : grupo.enRecepcion ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]' : 'bg-[var(--brand-primary-soft)] text-[var(--text-primary)]';
+                const etapa = grupo.rechazada ? 'Salida rechazada' : grupo.completados && grupo.requiereRevisionRecepcion ? 'Diferencia por revisar' : grupo.completados ? 'Completado' : grupo.enRecepcion ? 'En recepción' : 'En camino';
+                const etapaStyle = grupo.rechazada ? 'bg-[var(--status-danger-soft)] text-[var(--status-danger)]' : grupo.completados && grupo.requiereRevisionRecepcion ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]' : grupo.completados ? 'bg-[var(--status-success-soft)] text-[var(--status-success)]' : grupo.enRecepcion ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]' : 'bg-[var(--brand-primary-soft)] text-[var(--text-primary)]';
                 return <article key={grupo.key} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-start gap-3">
-                    <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', grupo.completados ? 'bg-[var(--status-success-soft)] text-[var(--status-success)]' : grupo.enRecepcion ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]' : 'bg-[var(--brand-primary-soft)] text-[var(--text-primary)]')}>
-                      {grupo.completados ? <CheckCircle2 className="h-5 w-5" /> : grupo.enRecepcion ? <Scale className="h-5 w-5" /> : <Truck className="h-5 w-5" />}
+                    <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', grupo.completados && grupo.requiereRevisionRecepcion ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]' : grupo.completados ? 'bg-[var(--status-success-soft)] text-[var(--status-success)]' : grupo.enRecepcion ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]' : 'bg-[var(--brand-primary-soft)] text-[var(--text-primary)]')}>
+                      {grupo.completados && grupo.requiereRevisionRecepcion ? <AlertTriangle className="h-5 w-5" /> : grupo.completados ? <CheckCircle2 className="h-5 w-5" /> : grupo.enRecepcion ? <Scale className="h-5 w-5" /> : <Truck className="h-5 w-5" />}
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2"><p className="truncate font-extrabold text-[var(--text-primary)]">{grupo.camionNombre}</p><span className={cn('rounded-full px-2.5 py-1 text-[11px] font-bold', etapaStyle)}>{etapa}</span></div>
@@ -1379,8 +1415,9 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
-                    <div className="text-left sm:text-right"><p className="font-extrabold text-[var(--text-primary)]">{grupo.completados ? grupo.totalKg > 0 ? `${grupo.totalKg.toLocaleString('es-CR', { maximumFractionDigits: 2 })} kg` : 'Recepción registrada' : requierePeso ? 'Peso pendiente' : `${grupo.totalKg.toLocaleString('es-CR', { maximumFractionDigits: 2 })} kg`}</p><p className="text-xs text-[var(--text-muted)]">{grupo.completados ? 'Recepción registrada' : requierePeso ? 'requiere báscula' : `${grupo.movs.length} ${grupo.movs.length === 1 ? 'línea pendiente' : 'líneas pendientes'}`}</p></div>
-                    {!grupo.completados && <button type="button" onClick={() => abrirWizard(grupo)} className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-extrabold text-white hover:brightness-95" style={{ background: 'var(--brand-primary)' }}>{grupo.enRecepcion ? 'Continuar' : requierePeso ? 'Ver detalle' : 'Iniciar recepción'}</button>}
+                    <div className="text-left sm:text-right"><p className="font-extrabold text-[var(--text-primary)]">{grupo.completados ? grupo.resumenRecibido || 'Recepción registrada' : requierePeso ? 'Peso pendiente' : `${grupo.totalKg.toLocaleString('es-CR', { maximumFractionDigits: 2 })} kg`}</p><p className="text-xs text-[var(--text-muted)]">{grupo.completados ? grupo.requiereRevisionRecepcion ? `Conteo recibido · esperado ${grupo.resumenEsperado || '—'} · revisar` : 'Conteo recibido' : requierePeso ? 'requiere báscula' : `${grupo.movs.length} ${grupo.movs.length === 1 ? 'línea pendiente' : 'líneas pendientes'}`}</p></div>
+                    {grupo.esperandoConfirmacionTransporte && <p className="text-xs font-semibold text-[var(--text-muted)]">{grupo.rechazada ? 'El transporte rechazó esta salida. Administración debe revisarla.' : 'Esperando confirmación de salida del transporte.'}</p>}
+                    {!grupo.completados && <button type="button" disabled={grupo.esperandoConfirmacionTransporte} onClick={() => abrirWizard(grupo)} className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-extrabold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)' }}>{grupo.rechazada ? 'Salida rechazada' : grupo.esperandoConfirmacionTransporte ? 'Esperando salida' : grupo.enRecepcion ? 'Continuar' : requierePeso ? 'Ver detalle' : 'Iniciar recepción'}</button>}
                   </div>
                 </article>;
               })}</div>}
@@ -1545,6 +1582,40 @@ export default function BodegaAdmin({ currentUser, inventario, movimientos, onRe
                   ))}
                 </>
               )}
+              <details className="rounded-xl border border-neutral-200 bg-white">
+                <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-neutral-800">
+                  <span>Recepciones recientes</span>
+                  <span className="text-xs font-semibold text-neutral-500">Ver conteo y comparación · {recepcionesComparacion.length}</span>
+                </summary>
+                <div className="divide-y divide-neutral-100 border-t border-neutral-100 px-4">
+                  {recepcionesComparacion.length === 0 ? (
+                    <p className="py-4 text-sm text-neutral-500">Aún no hay recepciones registradas.</p>
+                  ) : recepcionesComparacion.slice(0, 10).map((r: any) => {
+                    const unidad = r.cantidadKgEsperada != null ? 'kg' : 'unidades';
+                    const esperado = Number(r.cantidadKgEsperada ?? r.cantidadEsperada ?? 0);
+                    const recibido = Number(r.cantidadKgRecibida ?? r.cantidadRecibida ?? 0);
+                    const coincide = r.estado === 'Conforme' || Math.abs(esperado - recibido) < 0.0001;
+                    const movimientoOrigen = movimientos.find((m: any) => String(m.referencia_id) === String(r.trasladoId) && m.tipo === 'Traslado');
+                    const correccionPeso = movimientos.find((m: any) => String(m.referencia_id) === String(r.trasladoId) && m.tipo === 'Corrección Unidad Traslado');
+                    const movimientoRemision = r.guiaRemisionId ? movimientos.find((m: any) => String(m.referencia_id) === String(r.guiaRemisionId) && m.tipo === 'Remisión') : null;
+                    const producto = correccionPeso?.producto || movimientoOrigen?.producto || movimientoRemision?.producto || 'Recepción';
+                    return (
+                      <div key={r.id} className="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="font-bold text-neutral-800">{producto}</p>
+                          <p className="text-xs text-neutral-500">{r.fechaRecepcion ? new Date(r.fechaRecepcion).toLocaleString('es-CR') : 'Fecha no disponible'} · {r.responsableRecepcion || 'Responsable no indicado'}</p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <p className="text-sm tabular-nums text-neutral-700">Esperado <strong>{esperado.toLocaleString('es-CR')} {unidad}</strong> · Recibido <strong>{recibido.toLocaleString('es-CR')} {unidad}</strong></p>
+                          <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-xs font-bold', coincide ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900')}>
+                            {coincide ? 'Coincide' : 'Diferencia por revisar'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
             </div>
           </div>
           </details>

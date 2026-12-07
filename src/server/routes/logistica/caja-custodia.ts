@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import * as schema from '../../../db/schema';
 import { calcularCuadreIntegral } from '../../../lib/cuadre-integral';
 import { productoCatalogoPara } from '../../../lib/kilos';
@@ -467,10 +467,12 @@ export function registrarRutasCajaCustodia(
 
   app.post("/api/logistica/caja/devolucion", requirePermission('ventas', 'create'), async (req, res) => {
     try {
-      const { guiaId, ventaRutaId, responsable, peso } = req.body;
+      const { guiaId, ventaRutaId, peso } = req.body;
       let etiquetaId = req.body?.etiquetaId ? String(req.body.etiquetaId) : '';
       const cantidadSolicitada = req.body?.cantidadKg ?? req.body?.cartones ?? req.body?.cantidad;
       const usuarioId = String(req.usuario?.id || '');
+      const responsable = String(req.usuario?.name || req.usuario?.email || usuarioId);
+      if (!usuarioId) return res.status(401).json({ error: 'La sesión no identifica al responsable de la devolución.' });
 
       if (!guiaId || (!etiquetaId && !ventaRutaId)) {
         return res.status(400).json({ error: "Se requiere guiaId y un tiquete o etiqueta para la devolución" });
@@ -675,6 +677,9 @@ export function registrarRutasCajaCustodia(
   app.get("/api/logistica/retornos/pendientes", requirePermission('inventario_bodega', 'view'), async (req, res) => {
     try {
       const guiaId = typeof req.query.guiaId === 'string' ? req.query.guiaId : undefined;
+      const usuario = (req as any).usuario;
+      const roles = Array.isArray(usuario?.roles) ? usuario.roles : [usuario?.role].filter(Boolean);
+      const esAdmin = roles.includes('Admin');
       const filas = await db.query.retornos_camion.findMany(guiaId
         ? { where: and(eq(retornos_camion.guiaId, guiaId), ne(retornos_camion.estado, 'AceptadoBodega')) }
         : { where: ne(retornos_camion.estado, 'AceptadoBodega') });
@@ -685,15 +690,21 @@ export function registrarRutasCajaCustodia(
           guia?.camionId ? db.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null,
           guia?.rutaId ? db.query.rutas.findFirst({ where: eq(rutas.id, guia.rutaId) }) : null,
         ]);
+        const { cartones, cantidadAceptada, etiquetasJson, ...datosRetorno } = r;
+        const totalDeclarado = Number(cartones) || 0;
+        const yaAceptado = Number(cantidadAceptada) || 0;
         return {
-          ...r,
+          ...datosRetorno,
           guiaConsecutivo: guia?.consecutivo || null,
           camionNombre: camion?.nombre || null,
           rutaNombre: ruta?.nombre || camion?.ruta_defecto || null,
           guiaFecha: guia?.fecha || null,
-          cartones: Number(r.cartones) || 0,
-          cantidadAceptada: Number(r.cantidadAceptada) || 0,
-          cantidadPendiente: Math.max(0, Number(r.cartones || 0) - Number(r.cantidadAceptada || 0)),
+          cantidadAceptada: yaAceptado,
+          ...(esAdmin ? {
+            cartones: totalDeclarado,
+            cantidadPendiente: Math.max(0, totalDeclarado - yaAceptado),
+            etiquetasJson,
+          } : {}),
         };
       }));
       res.json(enriquecidos);
@@ -706,8 +717,12 @@ export function registrarRutasCajaCustodia(
     try {
       const { retornoId, cantidadAceptada, condicion, rechazado, observaciones, peso } = req.body || {};
       const usuarioId = String((req as any).usuario?.id || '');
+      if (!usuarioId) return res.status(401).json({ error: 'La sesión no identifica a quien recibe la devolución.' });
       if (!retornoId) return res.status(400).json({ error: 'Se requiere retornoId' });
       const resultado: any = {};
+      const usuario = (req as any).usuario;
+      const roles = Array.isArray(usuario?.roles) ? usuario.roles : [usuario?.role].filter(Boolean);
+      const esAdmin = roles.includes('Admin');
       await db.transaction(async (tx: any) => {
         const retorno = await tx.query.retornos_camion.findFirst({ where: eq(retornos_camion.id, retornoId) });
         if (!retorno) throw new ApiError(404, 'Retorno no encontrado');
@@ -729,7 +744,11 @@ export function registrarRutasCajaCustodia(
         const camion = guia?.camionId ? await tx.query.camiones.findFirst({ where: eq(camiones.id, guia.camionId) }) : null;
         const unidadFisica = retorno.unidad || (guia?.totalKg != null ? 'kg' : 'cartones');
         const objetivo = rechazado === true ? previo : (cantidadAceptada == null ? total : Number(cantidadAceptada));
-        if (!Number.isFinite(objetivo) || objetivo < previo || objetivo > total) throw new ApiError(400, `La cantidad aceptada debe estar entre ${previo} y ${total}`);
+        if (!Number.isFinite(objetivo) || objetivo < previo || objetivo > total || (unidadFisica !== 'kg' && !Number.isInteger(objetivo))) {
+          throw new ApiError(400, esAdmin
+            ? `La cantidad aceptada debe ser entera y estar entre ${previo} y ${total}.`
+            : 'No se pudo confirmar este conteo. Solicita revisión de Administración.');
+        }
         const delta = objetivo - previo;
         if (delta > 0) {
           if (!camion) throw new ApiError(409, 'No se encontró el camión asociado para transferir el retorno');
@@ -737,11 +756,15 @@ export function registrarRutasCajaCustodia(
           if (!stockCamion || Number(stockCamion.cantidad) < delta) throw new ApiError(409, 'El camión no tiene suficiente existencia para aceptar esta cantidad');
           if (stockCamion.unidad !== unidadFisica) throw new ApiError(409, `La unidad del retorno (${unidadFisica}) no coincide con el inventario del camión (${stockCamion.unidad}).`);
           const ahora = new Date().toISOString();
-          await tx.update(inventario).set({ cantidad: Number(stockCamion.cantidad) - delta, ultima_actualizacion: ahora }).where(eq(inventario.id, stockCamion.id));
+          const stockRetornado = await tx.update(inventario)
+            .set({ cantidad: Number(stockCamion.cantidad) - delta, ultima_actualizacion: ahora })
+            .where(and(eq(inventario.id, stockCamion.id), eq(inventario.cantidad, Number(stockCamion.cantidad))))
+            .returning({ id: inventario.id });
+          if (!stockRetornado.length) throw new ApiError(409, 'El inventario del camión cambió mientras se registraba la devolución. Actualice e inténtelo de nuevo.');
           const stockBodega = await tx.query.inventario.findFirst({ where: and(eq(inventario.producto, retorno.producto), eq(inventario.ubicacion, 'Bodega Central'), eq(inventario.unidad, unidadFisica)) });
           if (stockBodega) {
             if (stockBodega.unidad !== unidadFisica) throw new ApiError(409, `La unidad del retorno (${unidadFisica}) no coincide con el inventario de Bodega (${stockBodega.unidad}).`);
-            await tx.update(inventario).set({ cantidad: Number(stockBodega.cantidad) + delta, ultima_actualizacion: ahora }).where(eq(inventario.id, stockBodega.id));
+            await tx.update(inventario).set({ cantidad: sql`${inventario.cantidad} + ${delta}`, ultima_actualizacion: ahora }).where(eq(inventario.id, stockBodega.id));
           } else await tx.insert(inventario).values({ id: crypto.randomUUID(), producto: retorno.producto, cantidad: delta, unidad: unidadFisica, ubicacion: 'Bodega Central', ultima_actualizacion: ahora });
           const etiquetaRetorno = retorno.etiquetaId ? await tx.query.etiquetas.findFirst({ where: eq(etiquetas.id, retorno.etiquetaId) }) : null;
           await tx.insert(movimientosInventario).values({ id: crypto.randomUUID(), producto: retorno.producto, cantidad: delta,
@@ -822,17 +845,31 @@ export function registrarRutasCajaCustodia(
             }
           }
         }
-        await tx.update(retornos_camion).set({ estado, cantidadAceptada: objetivo, aceptadoPor: usuarioId,
+        const cantidadAnteriorCondicion = retorno.cantidadAceptada == null
+          ? isNull(retornos_camion.cantidadAceptada)
+          : eq(retornos_camion.cantidadAceptada, retorno.cantidadAceptada);
+        const actualizacionRetorno = await tx.update(retornos_camion).set({ estado, cantidadAceptada: objetivo, aceptadoPor: usuarioId,
           aceptadoEn: delta > 0 || rechazado === true ? ahora : retorno.aceptadoEn, condicion: condicion || retorno.condicion || null,
           ...(peso == null ? {} : { peso: Number(peso) }) })
-          .where(eq(retornos_camion.id, retorno.id));
+          .where(and(eq(retornos_camion.id, retorno.id), eq(retornos_camion.estado, retorno.estado), cantidadAnteriorCondicion))
+          .returning({ id: retornos_camion.id });
+        if (!actualizacionRetorno.length) throw new ApiError(409, 'El retorno cambió mientras se confirmaba. Actualice la pantalla y verifique el estado antes de reintentar.');
         resultado.idempotente = delta === 0 && rechazado !== true;
         resultado.estado = estado; resultado.cantidadAceptada = objetivo; resultado.cantidadPendiente = total - objetivo;
         resultado.retornoId = retorno.id; resultado.rechazado = rechazado === true; resultado.observaciones = observaciones || null;
         resultado.etiquetaIdReingresada = delta > 0 && objetivo >= total ? retorno.etiquetaId || null : null;
         resultado.guiaId = retorno.guiaId;
       });
-      res.json({ success: true, ...resultado });
+      if (!resultado.idempotente) await logAudit(usuarioId, 'RecibirEnBodega', 'RetornoCamion', resultado.retornoId, null, {
+        guiaId: resultado.guiaId,
+        cantidadAceptada: resultado.cantidadAceptada,
+        cantidadPendiente: resultado.cantidadPendiente,
+        estado: resultado.estado,
+        rechazado: resultado.rechazado,
+        etiquetaIdReingresada: resultado.etiquetaIdReingresada,
+      });
+      const { cantidadPendiente, ...resultadoPublico } = resultado;
+      res.json({ success: true, ...resultadoPublico, ...(esAdmin ? { cantidadPendiente } : {}) });
     } catch (error: any) { httpError(res, error); }
   });
 
@@ -849,30 +886,44 @@ export function registrarRutasCajaCustodia(
       const guiasEnReconteo = new Set(aprobacionesConteo
         .filter((a: any) => ['Pendiente', 'RecuentoRequerido'].includes(a.estado))
         .map((a: any) => String(a.referenciaId)));
-      const pendientes = cierres.filter((cierre: any) => cierre.declaracionInventarioJson && !cierre.recepcionInventarioJson && !guiasEnReconteo.has(String(cierre.guiaId)))
-        .map((cierre: any) => {
+      const pendientes = (await Promise.all(cierres.filter((cierre: any) => cierre.declaracionInventarioJson && !cierre.recepcionInventarioJson && !guiasEnReconteo.has(String(cierre.guiaId)))
+        .map(async (cierre: any) => {
           const guia = guias.find((item: any) => item.id === cierre.guiaId);
           if (!guia?.finDiaFecha || ['Cerrada', 'CerradaConDiferencia', 'Anulada'].includes(guia.estado)) return null;
           let declaracion: any = {};
           try { declaracion = JSON.parse(cierre.declaracionInventarioJson || '{}'); } catch { /* no mostrar una declaración inválida */ }
           const camion = camiones.find((item: any) => item.id === guia.camionId);
           const ruta = rutas.find((item: any) => item.id === guia.rutaId);
+          const productosDeclarados = (declaracion.lineas || []).map((linea: any) => ({ producto: String(linea.producto), unidad: String(linea.unidad || 'kg') }));
+          const existenciasCamion = camion?.nombre
+            ? await db.query.inventario.findMany({ where: eq(inventario.ubicacion, camion.nombre) })
+            : [];
+          const productosEnCamion = existenciasCamion
+            .filter((item: any) => Number(item.cantidad) > 0.0001)
+            .map((item: any) => ({ producto: String(item.producto), unidad: String(item.unidad || 'cartones') }));
+          const productos = new Map<string, { producto: string; unidad: string }>();
+          [...productosDeclarados, ...productosEnCamion].forEach(item => productos.set(item.producto, item));
           return {
             guiaId: guia.id, consecutivo: guia.consecutivo, fecha: guia.finDiaFecha,
             camionNombre: camion?.nombre || 'Camión sin nombre', rutaNombre: ruta?.nombre || camion?.ruta_defecto || 'Ruta sin nombre',
-            // Se envían solo nombres y unidades. Bodega no conoce el valor declarado hasta cerrar su conteo físico.
-            productos: (declaracion.lineas || []).map((linea: any) => ({ producto: String(linea.producto), unidad: String(linea.unidad || 'kg') })),
+            // Se envían solo nombres y unidades. El conteo queda ciego a valores declarados y saldos.
+            productos: Array.from(productos.values()),
           };
-        }).filter(Boolean);
+        }))).filter(Boolean);
       res.json(pendientes);
     } catch (error: any) { httpError(res, error); }
   });
 
   app.post("/api/logistica/bodega/retorno/aceptar-sobrante", requirePermission('inventario_bodega', 'create'), async (req, res) => {
     try {
-      const { guiaId, responsable, conteoPorProducto } = req.body || {};
-      const usuarioId = String((req as any).usuario?.id || '');
-      if (!guiaId || !responsable || !Array.isArray(conteoPorProducto)) return res.status(400).json({ error: 'Se requiere guía, responsable y conteo físico por producto.' });
+        const { guiaId, conteoPorProducto } = req.body || {};
+        const usuario = (req as any).usuario;
+        const usuarioId = String(usuario?.id || '');
+        const responsable = String(usuario?.name || usuario?.email || usuarioId);
+        const roles = Array.isArray(usuario?.roles) ? usuario.roles : [usuario?.role].filter(Boolean);
+        const esAdmin = roles.includes('Admin');
+        if (!usuarioId) return res.status(401).json({ error: 'La sesión no identifica a quien confirma la recepción.' });
+        if (!guiaId || !Array.isArray(conteoPorProducto)) return res.status(400).json({ error: 'Se requiere guía y conteo físico por producto.' });
       const aceptados: any[] = [];
       const resultadoConteo: any = {};
       await db.transaction(async (tx: any) => {
@@ -888,13 +939,17 @@ export function registrarRutasCajaCustodia(
         const stockCamion = await tx.query.inventario.findMany({ where: eq(inventario.ubicacion, camion.nombre) });
         const stockConSaldo = stockCamion.filter((item: any) => Number(item.cantidad) > 0.0001);
         const cierreCustodia = await tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guiaId) }).catch(() => null);
-        if (cierreCustodia?.recepcionInventarioJson) throw new ApiError(409, 'La recepción física de esta ruta ya quedó registrada. Consulte el cierre de la ruta.');
+        if (!cierreCustodia?.declaracionInventarioJson) throw new ApiError(409, 'El vendedor debe completar el cierre de ruta antes de recibir el sobrante en Bodega.');
+        if (cierreCustodia.recepcionInventarioJson) throw new ApiError(409, 'La recepción física de esta ruta ya quedó registrada. Consulte el cierre de la ruta.');
         const aprobacionesConteoAbiertas = await tx.query.aprobaciones.findMany({ where: and(eq(aprobaciones.modulo, 'Logistica'), eq(aprobaciones.referenciaId, guiaId)) });
         if (aprobacionesConteoAbiertas.some((a: any) => a.tipo === 'DiferenciaConteoBodega' && ['Pendiente', 'RecuentoRequerido'].includes(a.estado))) {
           throw new ApiError(409, 'Complete el reconteo independiente pendiente antes de recibir esta ruta en Bodega.');
         }
         let declaracionVendedor: any = null;
         try { declaracionVendedor = cierreCustodia?.declaracionInventarioJson ? JSON.parse(cierreCustodia.declaracionInventarioJson) : null; } catch { declaracionVendedor = null; }
+        if (!declaracionVendedor || !Array.isArray(declaracionVendedor.lineas)) {
+          throw new ApiError(409, 'El cierre de ruta no tiene una declaración válida. Administración debe revisarlo antes de recibir el producto.');
+        }
         const conteos = new Map<string, { cantidad: number; motivoDiferencia: string }>();
         for (const fila of conteoPorProducto) {
           const producto = String(fila?.producto || '').trim();
@@ -904,6 +959,11 @@ export function registrarRutasCajaCustodia(
         }
         const productosEnStock = new Set<string>(stockConSaldo.map((item: any) => String(item.producto)));
         const productosDeclarados = new Set<string>((declaracionVendedor?.lineas || []).map((linea: any) => String(linea.producto)));
+        for (const [producto, conteo] of conteos) {
+          const unidad = String((declaracionVendedor?.lineas || []).find((linea: any) => String(linea.producto) === producto)?.unidad
+            || stockConSaldo.find((item: any) => String(item.producto) === producto)?.unidad || 'cartones');
+          if (unidad !== 'kg' && !Number.isInteger(conteo.cantidad)) throw new ApiError(400, `La cantidad de ${producto} debe ser un número entero.`);
+        }
         if (declaracionVendedor) {
           if (conteos.size !== productosDeclarados.size || [...productosDeclarados].some(producto => !conteos.has(producto)) || [...productosEnStock].some(producto => !conteos.has(producto))) {
             throw new ApiError(409, 'El conteo debe incluir todos los productos declarados y los que tienen saldo en el camión.');
@@ -915,7 +975,6 @@ export function registrarRutasCajaCustodia(
         for (const item of stockConSaldo) {
           const conteo = conteos.get(item.producto)!;
           if (Math.abs(conteo.cantidad - Number(item.cantidad)) > 0.0001) {
-            if (!conteo.motivoDiferencia) throw new ApiError(400, `Indique el motivo de la diferencia para ${item.producto}.`);
             diferenciasConteo.push({ producto: item.producto, cantidadSistema: Number(item.cantidad), cantidadContada: conteo.cantidad, motivo: conteo.motivoDiferencia });
           }
         }
@@ -928,7 +987,9 @@ export function registrarRutasCajaCustodia(
           const pendientes = await tx.query.aprobaciones.findMany({ where: and(eq(aprobaciones.modulo, 'Logistica'), eq(aprobaciones.referenciaId, guiaId)) });
           const existente = pendientes.find((a: any) => a.estado === 'Pendiente' && a.tipo === 'DiferenciaConteoBodega');
           if (existente) throw new ApiError(409, 'Esta diferencia ya tiene un segundo conteo pendiente de revisión o una aprobación abierta. Use la bandeja de reconteos.');
-          const aprobacionId = crypto.randomUUID();
+          // Una sola revisión por guía: la llave estable impide que dos envíos
+          // simultáneos creen dos casos para el mismo primer conteo.
+          const aprobacionId = `conteo-bodega:${guiaId}`;
           const lineasPrimerConteo = [...conteos.entries()].map(([producto, conteo]) => {
             const item = stockConSaldo.find((saldo: any) => saldo.producto === producto);
             const declarada = (declaracionVendedor?.lineas || []).find((linea: any) => linea.producto === producto);
@@ -953,10 +1014,14 @@ export function registrarRutasCajaCustodia(
           const bodegaItem = await tx.query.inventario.findFirst({ where: and(eq(inventario.producto, item.producto), eq(inventario.ubicacion, 'Bodega Central'), eq(inventario.unidad, item.unidad || 'cartones')) });
           if (cantidad > 0 && bodegaItem) {
             if (bodegaItem.unidad !== item.unidad) throw new ApiError(409, `La unidad del retorno (${item.unidad}) no coincide con Bodega (${bodegaItem.unidad}) para ${item.producto}.`);
-            await tx.update(inventario).set({ cantidad: Number(bodegaItem.cantidad) + cantidad, ultima_actualizacion: ahora }).where(eq(inventario.id, bodegaItem.id));
+            await tx.update(inventario).set({ cantidad: sql`${inventario.cantidad} + ${cantidad}`, ultima_actualizacion: ahora }).where(eq(inventario.id, bodegaItem.id));
           }
           else if (cantidad > 0) await tx.insert(inventario).values({ id: crypto.randomUUID(), producto: item.producto, cantidad, unidad: item.unidad || 'cartones', ubicacion: 'Bodega Central', ultima_actualizacion: ahora });
-          await tx.update(inventario).set({ cantidad: 0, ultima_actualizacion: ahora }).where(eq(inventario.id, item.id));
+          const stockRetiradoDelCamion = await tx.update(inventario)
+            .set({ cantidad: 0, ultima_actualizacion: ahora })
+            .where(and(eq(inventario.id, item.id), eq(inventario.cantidad, cantidadSistema)))
+            .returning({ id: inventario.id });
+          if (!stockRetiradoDelCamion.length) throw new ApiError(409, `El inventario de ${item.producto} cambió durante la recepción. Actualice e inténtelo de nuevo.`);
           await tx.insert(movimientosInventario).values({ id: crypto.randomUUID(), producto: item.producto, cantidad, unidad: item.unidad || 'cartones', tipo: 'Retorno Sobrante Camión', origen: camion.nombre, destino: 'Bodega Central', fecha: ahora, referencia_id: guiaId, registradoPor: usuarioId || null, lote: item.lote || null });
           await tx.insert(retornos_camion).values({
             id: crypto.randomUUID(), guiaId, etiquetaId: null, ventaRutaId: null, fecha: ahora,
@@ -981,17 +1046,23 @@ export function registrarRutasCajaCustodia(
               diferencia: Math.round((conteo.cantidad - cantidadDeclarada) * 1000) / 1000, motivoDiferenciaBodega: conteo.motivoDiferencia || null };
           });
         const recepcion = { version: 1, estado: 'Recibido', lineas: lineasRecibidas, responsable: String(responsable), recibidoPor: usuarioId, recibidoEn: ahora };
-          await tx.update(cierres_caja_ruta).set({ recepcionInventarioJson: JSON.stringify(recepcion), recibidoPor: usuarioId, recibidoEn: ahora }).where(eq(cierres_caja_ruta.id, cierreCustodia.id));
+          const recepcionGuardada = await tx.update(cierres_caja_ruta)
+            .set({ recepcionInventarioJson: JSON.stringify(recepcion), recibidoPor: usuarioId, recibidoEn: ahora })
+            .where(and(eq(cierres_caja_ruta.id, cierreCustodia.id), isNull(cierres_caja_ruta.recepcionInventarioJson)))
+            .returning({ id: cierres_caja_ruta.id });
+          if (!recepcionGuardada.length) throw new ApiError(409, 'La recepción ya fue registrada por otra sesión. No se volvió a mover inventario.');
           resultadoConteo.controlCruzado = { lineas: lineasRecibidas, diferencias: lineasRecibidas.filter((linea: any) => Math.abs(linea.diferencia) > 0.001) };
         }
       });
       if (resultadoConteo.diferencias) {
         await logAudit(usuarioId, 'ReportarDiferencia', 'RetornoSobranteBodega', guiaId, null, resultadoConteo, responsable);
-        return res.status(409).json({ success: false, error: 'El conteo físico no coincide con el inventario del camión. No se movió producto; la diferencia quedó pendiente de revisión.', diferenciaPendiente: true, diferencias: resultadoConteo.diferencias, aprobacionId: resultadoConteo.aprobacionId });
+        const resultadoVisible = esAdmin ? { diferencias: resultadoConteo.diferencias } : {};
+        return res.status(409).json({ success: false, error: 'El conteo requiere verificación adicional. No se movió producto; Administración revisará el caso.', diferenciaPendiente: true, ...resultadoVisible, aprobacionId: resultadoConteo.aprobacionId });
       }
       await logAudit(usuarioId, 'Aceptar', 'RetornoSobranteBodega', guiaId, null, { responsable, aceptados, controlCruzado: resultadoConteo.controlCruzado || null });
       const unidadesAceptadas = [...new Set(aceptados.map(x => x.unidad))];
-      res.json({ success: true, guiaId, aceptados, controlCruzado: resultadoConteo.controlCruzado || null, diferenciasConteo: [], totalAceptado: aceptados.reduce((s, x) => s + x.cantidad, 0), unidad: unidadesAceptadas.length === 1 ? unidadesAceptadas[0] : (unidadesAceptadas.length ? 'unidades mixtas' : 'kg') });
+        const respuestaAdmin = { aceptados, controlCruzado: resultadoConteo.controlCruzado || null, diferenciasConteo: [] };
+      res.json({ success: true, guiaId, ...(esAdmin ? respuestaAdmin : {}), totalAceptado: aceptados.reduce((s, x) => s + x.cantidad, 0), unidad: unidadesAceptadas.length === 1 ? unidadesAceptadas[0] : (unidadesAceptadas.length ? 'unidades mixtas' : 'kg'), message: 'Conteo físico registrado. Administración revisará el cierre de ruta.' });
     } catch (error: any) { httpError(res, error); }
   });
 
@@ -1014,8 +1085,12 @@ export function registrarRutasCajaCustodia(
 
   app.post("/api/logistica/bodega/reconteos/:aprobacionId", requirePermission('inventario_bodega', 'create'), async (req, res) => {
     try {
-      const usuarioId = String((req as any).usuario?.id || '');
-      const responsable = String(req.body?.responsable || (req as any).usuario?.name || usuarioId);
+      const usuario = (req as any).usuario;
+      const usuarioId = String(usuario?.id || '');
+      const responsable = String(usuario?.name || usuario?.email || usuarioId);
+      const roles = Array.isArray(usuario?.roles) ? usuario.roles : [usuario?.role].filter(Boolean);
+      const esAdmin = roles.includes('Admin');
+      if (!usuarioId) return res.status(401).json({ error: 'La sesión no identifica a quien realiza el reconteo.' });
       const filas = req.body?.conteoPorProducto;
       if (!Array.isArray(filas) || !filas.length) return res.status(400).json({ error: 'Ingrese el reconteo de cada producto.' });
       let resultado: any = null;
@@ -1049,16 +1124,19 @@ export function registrarRutasCajaCustodia(
           return { ...l, cantidadAnterior: Number(l.cantidadRecontada ?? l.cantidadContada ?? l.cantidadSistema), cantidadRecontada: porProducto.get(l.producto), motivoReconteo: String(filas.find((f: any) => f.producto === l.producto)?.motivoDiferencia || '').trim() || null };
         });
         const conforme = lineas.every((l: any) => Math.abs(Number(l.cantidadRecontada) - Number(l.cantidadSistema)) <= 0.0001);
-        const diferenciaSinMotivo = lineas.find((linea: any) => Math.abs(Number(linea.cantidadRecontada) - Number(linea.cantidadSistema)) > 0.0001 && !linea.motivoReconteo);
-        if (diferenciaSinMotivo) throw new ApiError(400, `Explique la diferencia de conteo para ${diferenciaSinMotivo.producto}.`);
+        const cantidadFraccionaria = lineas.find((linea: any) => String(linea.unidad || 'cartones') !== 'kg' && !Number.isInteger(Number(linea.cantidadRecontada)));
+        if (cantidadFraccionaria) throw new ApiError(400, `La cantidad de ${cantidadFraccionaria.producto} debe ser un número entero.`);
         const ahora = new Date().toISOString();
         const nuevoConteo = { usuarioId, responsable, fecha: ahora, lineas };
         datos.reconteos = [...conteosPrevios, nuevoConteo];
         datos.segundoConteo = nuevoConteo;
         if (conforme) {
           await tx.update(schema.inventario_cuarentena).set({ estado: 'ResueltaSinAjuste', motivoResolucion: 'Reconteo independiente coincide con saldo del sistema.' }).where(eq(schema.inventario_cuarentena.aprobacionId, aprobacion.id));
-          await tx.update(aprobaciones).set({ estado: 'ResueltaSinAjuste', aprobadoPor: usuarioId, fechaResolucion: ahora,
-            motivoRechazo: 'Segundo conteo independiente coincide con el inventario registrado; no se requiere ajuste.' , datos: JSON.stringify(datos) }).where(eq(aprobaciones.id, aprobacion.id));
+          const cierreRecuento = await tx.update(aprobaciones).set({ estado: 'ResueltaSinAjuste', aprobadoPor: usuarioId, fechaResolucion: ahora,
+            motivoRechazo: 'Segundo conteo independiente coincide con el inventario registrado; no se requiere ajuste.' , datos: JSON.stringify(datos) })
+            .where(and(eq(aprobaciones.id, aprobacion.id), eq(aprobaciones.estado, aprobacion.estado), eq(aprobaciones.datos, aprobacion.datos)))
+            .returning({ id: aprobaciones.id });
+          if (!cierreRecuento.length) throw new ApiError(409, 'Otro usuario ya registró un reconteo para esta guía. Actualice la pantalla.');
           resultado = { conforme: true, mensaje: 'El segundo conteo coincide con el registro. Confirme ahora la recepción normal del sobrante.' };
           return;
         }
@@ -1071,7 +1149,10 @@ export function registrarRutasCajaCustodia(
           });
         }
         const descripcion = `Dos conteos independientes confirman una diferencia física en la guía ${guia.consecutivo}. La cantidad contada se mantiene en cuarentena hasta aprobación.`;
-        await tx.update(aprobaciones).set({ descripcion, datos: JSON.stringify(datos), estado: 'Pendiente' }).where(eq(aprobaciones.id, aprobacion.id));
+        const cierreRecuento = await tx.update(aprobaciones).set({ descripcion, datos: JSON.stringify(datos), estado: 'Pendiente' })
+          .where(and(eq(aprobaciones.id, aprobacion.id), eq(aprobaciones.estado, aprobacion.estado), eq(aprobaciones.datos, aprobacion.datos)))
+          .returning({ id: aprobaciones.id });
+        if (!cierreRecuento.length) throw new ApiError(409, 'Otro usuario ya registró un reconteo para esta guía. Actualice la pantalla.');
         const cierre = await tx.query.cierres_caja_ruta.findFirst({ where: eq(cierres_caja_ruta.guiaId, guia.id) });
         if (cierre?.declaracionInventarioJson) {
           let declaracion: any = {};
@@ -1095,12 +1176,15 @@ export function registrarRutasCajaCustodia(
       });
       if (resultado?.requiereAprobacion) await logAudit(usuarioId, 'ConfirmarReconteo', 'InventarioCuarentena', req.params.aprobacionId, null, resultado.lineas, responsable);
       if (resultado?.conforme) await logAudit(usuarioId, 'ReconteoConforme', 'InventarioCuarentena', req.params.aprobacionId, null, resultado, responsable);
-      res.json({ success: true, ...resultado });
+      res.json({ success: true, ...(esAdmin ? resultado : { registrado: true, mensaje: 'Reconteo guardado. Administración revisará el cierre de ruta.' }) });
     } catch (error: any) { httpError(res, error); }
   });
 
   app.get("/api/logistica/bodega/cuarentena", requirePermission('inventario_bodega', 'view'), async (_req, res) => {
     try {
+      const usuario = (_req as any).usuario;
+      const roles = Array.isArray(usuario?.roles) ? usuario.roles : [usuario?.role].filter(Boolean);
+      if (roles.includes('Bodeguero') && !roles.includes('Admin')) return res.status(403).json({ error: 'La revisión de diferencias y cuarentena corresponde a Administración.' });
       const items = await db.query.inventario_cuarentena.findMany();
       res.json(items.filter((item: any) => !['Liberada', 'Resuelta'].includes(item.estado)));
     } catch (error: any) { res.status(500).json({ error: error.message }); }
@@ -1703,6 +1787,9 @@ export function registrarRutasCajaCustodia(
 
   app.get("/api/logistica/cuadre-central", requirePermission('inventario_bodega', 'view'), async (req, res) => {
     try {
+      const usuario = (req as any).usuario;
+      const roles = Array.isArray(usuario?.roles) ? usuario.roles : [usuario?.role].filter(Boolean);
+      if (roles.includes('Bodeguero') && !roles.includes('Admin')) return res.status(403).json({ error: 'El cuadre entre declaraciones y conteos es de consulta administrativa.' });
       const guiaId = req.query.guiaId as string;
       if (!guiaId) return res.status(400).json({ error: "Se requiere guiaId" });
       const ctx = await cargarContextoCuadre(db, guiaId);

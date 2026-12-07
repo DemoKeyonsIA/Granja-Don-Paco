@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Truck, Check, ChevronRight, QrCode, X, History, PackageCheck, RotateCcw } from 'lucide-react';
 import { User } from '../types';
-import { OPCIONES_DIFERENCIA_RECEPCION } from '../lib/opcionesRecepcion';
 import { sessionHeaders } from '../lib/session';
 import { BloqueCarga, SpinnerConTexto } from './Spinner';
 import { toast } from 'sonner';
@@ -25,14 +24,11 @@ type Traslado = {
 };
 type ItemCarga = Traslado & {
   producto: string;
-  cantidad: number;
   unidad: string;
   nombreGranja: string;
   recibida: boolean;
   recepcionId: string | null;
   cantidadRecibida: number | null;
-  diferencia: number | null;
-  motivoDiferencia: string | null;
   fechaRecepcion: string | null;
   responsableRecepcion: string | null;
 };
@@ -74,10 +70,10 @@ type OrdenCargaRuta = {
 type RetornoPendiente = {
   id: string;
   producto: string;
-  cartones: number;
+  cartones?: number;
   unidad: string;
   cantidadAceptada: number;
-  cantidadPendiente: number;
+  cantidadPendiente?: number;
   estado: string;
   tipo?: string | null;
   responsable?: string | null;
@@ -130,7 +126,6 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   const [historial, setHistorial] = useState<Carga[]>([]);
   const [selCarga, setSelCarga] = useState<Carga | null>(null);
   const [recibidos, setRecibidos] = useState<Record<string, number>>({});
-  const [motivos, setMotivos] = useState<Record<string, string>>({});
   const [escaneos, setEscaneos] = useState<Escan[]>([]);
   const [ultimoScan, setUltimoScan] = useState<{ ok: boolean; msg: string } | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -356,10 +351,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
           headers: sessionHeaders(currentUser.id, true),
           body: JSON.stringify({
             trasladoId: it.id,
-            ...(esKg
-              ? { cantidadKgEsperada: it.cantidad, cantidadKgRecibida: recibida }
-              : { cantidadEsperada: it.cantidad, cantidadRecibida: recibida }),
-            motivoDiferencia: motivos[it.id] || undefined,
+            ...(esKg ? { cantidadKgRecibida: recibida } : { cantidadRecibida: recibida }),
             producto: it.producto,
             responsableRecepcion: currentUser.name,
             etiquetasCodigos: pendientes.length > 0 ? pendientes : undefined,
@@ -378,11 +370,9 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
             recibida: true,
             recepcionId: resultado.recepcionId || null,
             cantidadRecibida: cantidadConfirmada,
-            diferencia: it.cantidad - cantidadConfirmada,
-            motivoDiferencia: motivos[it.id] || null,
             fechaRecepcion,
             responsableRecepcion: resultado.responsableRecepcion || currentUser.name,
-            estado: (it.cantidad - cantidadConfirmada) === 0 ? 'Recibido' : 'RecibidoConDiferencia',
+            estado: 'Recibido',
           } : item),
         };
         guardadosEnIntento += 1;
@@ -392,7 +382,6 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
       setRecibidaOk(cargaActualizada);
       setSelCarga(null);
       setRecibidos({});
-      setMotivos({});
       setEscaneos([]);
       setUltimoScan(null);
       setPantalla('exito');
@@ -411,17 +400,17 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
 
   const resolverRetorno = async (retorno: RetornoPendiente, accion: 'aceptar' | 'recontar') => {
     if (procesandoRetorno) return;
-    const pendiente = Number(retorno.cantidadPendiente) || 0;
-    const cantidad = Number(cantidadRetorno[retorno.id] ?? String(pendiente));
-    if (accion === 'aceptar' && (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > pendiente)) {
-      toast.error(`Ingresa una cantidad entre 0 y ${mostrarCantidad(pendiente, retorno.unidad || 'kg')}.`);
+    const cantidad = Number(cantidadRetorno[retorno.id] ?? '');
+    const unidad = retorno.unidad || 'kg';
+    if (accion === 'aceptar' && (!Number.isFinite(cantidad) || cantidad <= 0 || (unidad !== 'kg' && !Number.isInteger(cantidad)))) {
+      toast.error(unidad === 'kg' ? 'Ingresa el peso recibido en kg.' : 'Ingresa una cantidad entera recibida.');
       return;
     }
     setProcesandoRetorno(retorno.id);
     try {
       const aceptadoPrevio = Number(retorno.cantidadAceptada) || 0;
       const cantidadAceptada = accion === 'aceptar'
-        ? Math.min(Number(retorno.cartones), aceptadoPrevio + cantidad)
+        ? aceptadoPrevio + cantidad
         : aceptadoPrevio;
       const response = await fetch('/api/logistica/bodega/retorno/aceptar', {
         method: 'POST',
@@ -442,9 +431,9 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
         return siguiente;
       });
       toast.success(accion === 'aceptar'
-        ? cantidadAceptada >= Number(retorno.cartones)
+        ? resultado.estado === 'AceptadoBodega'
           ? 'Devolución recibida y agregada al inventario.'
-          : `Recibidos ${mostrarCantidad(cantidad, retorno.unidad || 'kg')}. El resto sigue pendiente.`
+          : `Registrado: ${mostrarCantidad(cantidad, unidad)}. Revisa si queda otra parte por recibir.`
         : 'Marcada como no conforme. No se agregó al inventario.');
       await cargarRetornos();
     } catch (error) {
@@ -473,13 +462,12 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok && data.diferenciaPendiente) {
-        toast.error('El conteo no coincide con el saldo del camión. La diferencia quedó registrada para reconteo y revisión.');
+        toast.success('Conteo guardado para verificación administrativa.');
         await Promise.all([cargarCierresRuta(), cargarReconteosRuta()]);
         return;
       }
       if (!response.ok) throw new Error(data.error || 'No se pudo registrar la recepción de la ruta.');
-      const diferencias = data.controlCruzado?.diferencias?.length || 0;
-      toast.success(diferencias ? 'Recepción guardada. Administración revisará la diferencia con el reporte del vendedor.' : 'Conteo de Bodega guardado. La ruta ya puede conciliarse.');
+      toast.success('Conteo registrado. Administración revisará el cierre de ruta.');
       await Promise.all([cargarCierresRuta(), cargarRetornos(), cargarReconteosRuta()]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo registrar la recepción.');
@@ -501,18 +489,16 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'No se pudo registrar el reconteo independiente.');
-      if (data.conforme) {
+      if (data.conforme !== false) {
         const recepcion = await fetch('/api/logistica/bodega/retorno/aceptar-sobrante', {
           method: 'POST', headers: sessionHeaders(currentUser.id, true),
           body: JSON.stringify({ guiaId: item.datos.guiaId || item.referenciaId, responsable: currentUser.name || currentUser.id,
             conteoPorProducto: conteoPorProducto.map(linea => ({ ...linea, motivoDiferencia: '' })) }),
         });
         const recepcionData = await recepcion.json().catch(() => ({}));
-        if (!recepcion.ok) throw new Error(recepcionData.error || 'El reconteo coincidió, pero no se pudo completar la recepción. Inténtelo de nuevo.');
-        toast.success('Reconteo confirmado y devolución recibida en Bodega.');
-      } else {
-        toast.error('El segundo conteo confirma una diferencia. Administración debe revisarla antes del cierre.');
+        if (!recepcion.ok && recepcion.status !== 409) throw new Error(recepcionData.error || 'No se pudo terminar el registro del reconteo. Inténtelo de nuevo.');
       }
+      toast.success('Reconteo guardado. Administración revisará el cierre de ruta.');
       await Promise.all([cargarCierresRuta(), cargarRetornos(), cargarReconteosRuta()]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo registrar el reconteo.');
@@ -584,25 +570,18 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
               <div key={item.id} className="py-3 flex justify-between gap-3">
                 <div className="min-w-0">
                   <p className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>{item.producto}</p>
-                  <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Esperado {mostrarCantidad(item.cantidad, item.unidad)}</p>
+                  <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Cantidad registrada</p>
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(item.cantidadRecibida ?? 0, item.unidad)}</p>
-                  {(() => {
-                    const diferencia = Number(item.diferencia ?? ((item.cantidad || 0) - (item.cantidadRecibida || 0)));
-                    return <p className="text-sm font-semibold" style={{ color: diferencia ? 'var(--status-warning)' : 'var(--status-success)' }}>
-                      {diferencia > 0 ? `Faltaron ${mostrarCantidad(diferencia, item.unidad)}` : diferencia < 0 ? `Sobraron ${mostrarCantidad(Math.abs(diferencia), item.unidad)}` : 'Conforme'}
-                    </p>;
-                  })()}
                   <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                     {item.responsableRecepcion ? `Por ${item.responsableRecepcion} · ` : ''}{fechaHora(item.fechaRecepcion || '').hora}
                   </p>
-                  {item.motivoDiferencia && <p className="text-xs mt-1 max-w-48" style={{ color: 'var(--text-secondary)' }}>{item.motivoDiferencia}</p>}
                 </div>
               </div>
             ))}
           </div>
-          <p className="text-sm mt-3" style={{ color: 'var(--text-muted)' }}>Resumen de cantidades y diferencias registradas por producto.</p>
+          <p className="text-sm mt-3" style={{ color: 'var(--text-muted)' }}>El conteo quedó registrado para revisión de Administración.</p>
           <button onClick={() => { setPantalla('recibir'); setVistaRecepciones('pendientes'); setRecibidaOk(null); void cargar(); }}
             className="mt-5 w-full min-h-12 px-5 py-3 rounded-xl font-bold transition-all"
             style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
@@ -616,31 +595,27 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
   // --- DETALLE: RECIBIR CARGA ---
   if (pantalla === 'detalleRecibir' && selCarga) {
     const fh = fechaHora(selCarga.fechaSalida);
-    const totalesPorUnidad = selCarga.items.reduce<Record<string, { recibido: number; esperado: number }>>((totales, item) => {
+    const totalesPorUnidad = selCarga.items.reduce<Record<string, number>>((totales, item) => {
       const unidad = item.unidad || 'unidades';
-      const total = totales[unidad] || { recibido: 0, esperado: 0 };
-      total.recibido += item.recibida ? item.cantidadRecibida ?? 0 : recibidos[item.id] ?? 0;
-      total.esperado += item.cantidad;
-      totales[unidad] = total;
+      totales[unidad] = (totales[unidad] || 0) + (item.recibida ? item.cantidadRecibida ?? 0 : recibidos[item.id] ?? 0);
       return totales;
     }, {});
     const historicos = huevosEnUnidadHistorica(selCarga);
     const completado = historicos.length === 0 && selCarga.items.every(i => {
       if (i.recibida) return true;
       if (!(i.id in recibidos)) return false;
-      const diferencia = i.cantidad - recibidos[i.id];
-      return diferencia === 0 || Boolean(motivos[i.id]);
+      return Number.isFinite(recibidos[i.id]) && recibidos[i.id] >= 0;
     });
     const porContar = selCarga.items.filter(i => !i.recibida).length;
     return (
       <div className="bodega-movil max-w-md mx-auto px-4 pb-32 lg:pb-8 animate-in fade-in">
-        <button onClick={() => { setPantalla('recibir'); setVistaRecepciones('pendientes'); setRecibidos({}); setMotivos({}); setEscaneos([]); setUltimoScan(null); setErrorRecepcion(''); void cargar(); }} className="flex min-h-11 items-center gap-1 px-1 py-2 text-sm font-semibold mb-4" style={{ color: 'var(--brand-primary)' }}>
+        <button onClick={() => { setPantalla('recibir'); setVistaRecepciones('pendientes'); setRecibidos({}); setEscaneos([]); setUltimoScan(null); setErrorRecepcion(''); void cargar(); }} className="flex min-h-11 items-center gap-1 px-1 py-2 text-sm font-semibold mb-4" style={{ color: 'var(--brand-primary)' }}>
           <ChevronRight className="w-4 h-4 rotate-180" /> Volver
         </button>
         <h2 className="text-xl font-extrabold mb-1" style={{ color: 'var(--text-primary)' }}>Conteo de recepción</h2>
         <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>
           {historicos.length === 0
-            ? 'Compara lo enviado con lo recibido y registra cada diferencia.'
+            ? 'Cuenta lo que llegó y anota la cantidad. Administración revisará las diferencias.'
             : 'Esta carga histórica está en cartones. No registres un peso estimado; solicita a Administración una corrección en kg.'}
         </p>
         {historicos.length > 0 && (
@@ -702,18 +677,16 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
           <h3 className="text-sm font-bold py-4" style={{ color: 'var(--text-muted)' }}>Productos de la carga</h3>
           {selCarga.items.map(it => {
             const recibida = it.recibida ? it.cantidadRecibida ?? 0 : recibidos[it.id] ?? 0;
-            const diferencia = it.cantidad - recibida;
             const tieneConteo = it.recibida || it.id in recibidos;
-            const conDiferencia = tieneConteo && diferencia !== 0;
             return (
               <div key={it.id} className="py-4 border-t" style={{ borderColor: 'var(--border-default)' }}>
                 <div className="flex justify-between items-start mb-3">
                   <div className="min-w-0">
                     <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>{it.producto}</p>
-                    <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Esperado: {mostrarCantidad(it.cantidad, it.unidad)}</p>
+                    <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{tieneConteo ? 'Conteo ingresado' : 'Cuenta lo que llegó'}</p>
                   </div>
-                  <span className="text-xs font-bold px-2 py-1 rounded-full shrink-0" style={{ background: conDiferencia ? 'var(--status-warning-soft)' : it.recibida ? 'var(--status-success-soft)' : 'var(--status-neutral-soft)', color: 'var(--text-primary)' }}>
-                    {conDiferencia ? diferencia > 0 ? `Faltan ${mostrarCantidad(diferencia, it.unidad)}` : `Sobran ${mostrarCantidad(Math.abs(diferencia), it.unidad)}` : it.recibida ? 'Recibido' : tieneConteo ? 'Conforme' : 'Por contar'}
+                  <span className="text-xs font-bold px-2 py-1 rounded-full shrink-0" style={{ background: it.recibida ? 'var(--status-success-soft)' : tieneConteo ? 'var(--status-info-soft)' : 'var(--status-neutral-soft)', color: 'var(--text-primary)' }}>
+                    {it.recibida ? 'Registrado' : tieneConteo ? 'Contado' : 'Por contar'}
                   </span>
                 </div>
                 {escaneos.filter(e => e.estado === 'pendiente' && e.producto === it.producto).length > 0 ? (
@@ -724,39 +697,26 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
                   </div>
                 ) : null}
                 {it.recibida ? (
-                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Recibido: {mostrarCantidad(recibida, it.unidad)}{it.motivoDiferencia ? ` · ${it.motivoDiferencia}` : ''}</p>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Cantidad registrada: {mostrarCantidad(recibida, it.unidad)}</p>
                 ) : /huevo/i.test(it.producto) && it.unidad !== 'kg' ? (
                   <p className="text-sm rounded-lg p-3" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>
-                    Registro histórico: {mostrarCantidad(it.cantidad, it.unidad)}. Se requiere convertirlo con peso confirmado en kg.
+                    Registro histórico en cartones. Se requiere convertirlo con peso confirmado en kg.
                   </p>
                 ) : <>
                   <label htmlFor={`recibido-${it.id}`} className="text-sm font-bold mb-1 block" style={{ color: 'var(--text-primary)' }}>
                     {it.unidad === 'kg' ? 'Peso recibido (kg)' : `Cantidad recibida (${it.unidad})`}
                   </label>
                   <input id={`recibido-${it.id}`} type="number" inputMode={it.unidad === 'kg' ? 'decimal' : 'numeric'} step={it.unidad === 'kg' ? '0.01' : '1'} min={0} value={it.id in recibidos ? recibida : ''}
-                    onChange={e => setRecibidos(r => ({ ...r, [it.id]: Number(e.target.value) }))}
+                    onChange={e => setRecibidos(prev => {
+                      const next = { ...prev };
+                      if (e.target.value === '') delete next[it.id];
+                      else next[it.id] = Number(e.target.value);
+                      return next;
+                    })}
                     className="w-full min-h-14 text-center text-2xl font-extrabold py-3 rounded-xl outline-none"
-                    style={{
-                      background: 'var(--bg-muted)',
-                      border: conDiferencia ? '2px solid var(--status-warning)' : '2px solid var(--border-default)',
-                      color: conDiferencia ? 'var(--status-warning)' : 'var(--text-primary)',
-                    }}
+                    style={{ background: 'var(--bg-muted)', border: '2px solid var(--border-default)', color: 'var(--text-primary)' }}
                     placeholder="0" />
                 </>}
-                {conDiferencia && !it.recibida && !(/huevo/i.test(it.producto) && it.unidad !== 'kg') && (
-                  <div>
-                  <label htmlFor={`motivo-${it.id}`} className="text-sm font-semibold mt-3 mb-1 block" style={{ color: 'var(--text-primary)' }}>Indica el motivo</label>
-                  <select id={`motivo-${it.id}`} value={motivos[it.id] || ''}
-                    onChange={e => setMotivos(m => ({ ...m, [it.id]: e.target.value }))}
-                    className="w-full min-h-12 text-base py-2 px-3 rounded-lg outline-none"
-                    style={{ background: 'var(--bg-muted)', border: '1px solid var(--status-warning)', color: 'var(--text-primary)' }}>
-                    <option value="">Motivo de la diferencia…</option>
-                    {OPCIONES_DIFERENCIA_RECEPCION.filter(o => diferencia < 0 ? o.tipo === 'sobrante' : o.tipo !== 'sobrante').map(o => (
-                      <option key={o.id} value={o.id}>{o.label}</option>
-                    ))}
-                  </select>
-                  </div>
-                )}
               </div>
             );
           })}
@@ -766,10 +726,10 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
 
         <div className="mt-4 rounded-xl p-4 flex justify-between items-center" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)' }}>
           <div>
-            <span className="text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>Conteo digitado / esperado</span>
-            {Object.entries(totalesPorUnidad).map(([unidad, total]) => (
+            <span className="text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>Total contado</span>
+            {Object.entries(totalesPorUnidad).map(([unidad, cantidad]) => (
               <p key={unidad} className="text-sm font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                {unidad === 'kg' ? `${total.recibido.toFixed(2)} / ${total.esperado.toFixed(2)} kg` : `${total.recibido} / ${total.esperado} ${unidad}`}
+                {mostrarCantidad(cantidad, unidad)}
               </p>
             ))}
           </div>
@@ -787,7 +747,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
               <p className="text-xs text-center mt-2" style={{ color: 'var(--text-muted)' }}>
                 {historicos.length > 0
                   ? 'Administración debe corregir el peso histórico antes de confirmar.'
-                  : 'Cuenta cada producto; si no coincide, indica el motivo.'}
+                  : 'Completa el conteo de cada producto para confirmar.'}
               </p>
             )}
           </div>
@@ -812,7 +772,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
         const yaRecibidos = c.items.filter(i => i.recibida).length;
         const enTransito = c.items.some(i => i.estado === 'EnTransito');
         return <button type="button" key={c.cargaId} onClick={() => {
-          setSelCarga(c); setRecibidos({}); setMotivos({}); setEscaneos([]); setErrorRecepcion(''); setPantalla('detalleRecibir');
+          setSelCarga(c); setRecibidos({}); setEscaneos([]); setErrorRecepcion(''); setPantalla('detalleRecibir');
         }} className="w-full text-left rounded-2xl p-4 flex items-center gap-3 transition-all active:scale-[0.99]"
           style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
           <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'var(--status-info-soft)' }}><Truck className="w-5 h-5" style={{ color: 'var(--text-primary)' }} /></div>
@@ -842,7 +802,6 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
         const ultimaRecepcion = c.items.reduce((ultima, item) =>
           new Date(item.fechaRecepcion || '').getTime() > ultima ? new Date(item.fechaRecepcion || '').getTime() : ultima, 0);
         const fh = fechaHora(ultimaRecepcion ? new Date(ultimaRecepcion).toISOString() : c.fechaSalida);
-        const diferencia = c.items.some(i => Number(i.diferencia || 0) !== 0);
         return <details key={c.cargaId} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
           <summary className="cursor-pointer list-none">
             <div className="flex items-start justify-between gap-3">
@@ -851,8 +810,8 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
                 <p className="text-xs font-semibold mt-1 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{referenciaCarga(c)}</p>
                 <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>{fh.fecha} · {fh.hora} · {c.items.length} producto{c.items.length !== 1 ? 's' : ''}</p>
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full shrink-0" style={{ background: diferencia ? 'var(--status-warning-soft)' : 'var(--status-success-soft)', color: 'var(--text-primary)' }}>
-                <PackageCheck className="w-3.5 h-3.5" /> {diferencia ? 'Con diferencia' : 'Conforme'}
+              <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full shrink-0" style={{ background: 'var(--status-success-soft)', color: 'var(--text-primary)' }}>
+                <PackageCheck className="w-3.5 h-3.5" /> Registrada
               </span>
             </div>
             <span className="flex items-center gap-1 text-xs font-bold mt-3" style={{ color: 'var(--brand-primary)' }}>
@@ -865,17 +824,13 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
             <p className="text-xs break-all" style={{ color: 'var(--text-muted)' }}>ID completo: {c.cargaId}</p>
             {c.items.map(item => {
               const cantidadRecibida = item.cantidadRecibida ?? 0;
-              const delta = Number(item.diferencia ?? (item.cantidad - cantidadRecibida));
               const momento = fechaHora(item.fechaRecepcion || '');
               return <div key={item.id} className="border-t pt-3" style={{ borderColor: 'var(--border-default)' }}>
                 <div className="flex justify-between gap-3 text-sm">
                   <span className="min-w-0 font-semibold" style={{ color: 'var(--text-primary)' }}>{item.producto}</span>
-                  <span className="text-right shrink-0 font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(cantidadRecibida, item.unidad)} / {mostrarCantidad(item.cantidad, item.unidad)}</span>
+                  <span className="text-right shrink-0 font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(cantidadRecibida, item.unidad)}</span>
                 </div>
-                <p className="text-xs mt-1" style={{ color: delta ? 'var(--status-warning)' : 'var(--status-success)' }}>
-                  {delta > 0 ? `Faltaron ${mostrarCantidad(delta, item.unidad)}` : delta < 0 ? `Sobraron ${mostrarCantidad(Math.abs(delta), item.unidad)}` : 'Recibido conforme'}
-                </p>
-                {item.motivoDiferencia && <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>Motivo: {item.motivoDiferencia}</p>}
+                <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>Conteo registrado</p>
                 <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                   {item.responsableRecepcion || 'Responsable no registrado'} · {momento.fecha} {momento.hora}
                 </p>
@@ -931,7 +886,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
                 style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
               <input type="text" value={motivosReconteoRuta[item.id]?.[linea.producto] || ''}
                 onChange={event => setMotivosReconteoRuta(prev => ({ ...prev, [item.id]: { ...prev[item.id], [linea.producto]: event.target.value } }))}
-                placeholder="Motivo si el conteo no coincide" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
+                placeholder="Observación (opcional)" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
                 style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }} />
             </label>)}</div>
             <button type="button" disabled={procesandoCierreRuta === item.id} onClick={() => void enviarReconteoRuta(item)}
@@ -964,7 +919,7 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
                 style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
               <input type="text" value={motivosCierreRuta[cierre.guiaId]?.[item.producto] || ''}
                 onChange={event => setMotivosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
-                placeholder="Motivo si el conteo no coincide con el saldo del sistema" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
+                placeholder="Observación (opcional)" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
                 style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }} />
             </div>;
           })}
@@ -976,11 +931,10 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
       </article>)}
       {retornosPendientes.map(retorno => {
       const unidad = retorno.unidad || 'kg';
-      const pendiente = Math.max(0, Number(retorno.cantidadPendiente) || 0);
       const aceptado = Number(retorno.cantidadAceptada) || 0;
-      const valor = cantidadRetorno[retorno.id] ?? String(pendiente);
+      const valor = cantidadRetorno[retorno.id] ?? '';
       const cantidad = Number(valor);
-      const invalida = !Number.isFinite(cantidad) || cantidad <= 0 || cantidad > pendiente;
+      const invalida = !Number.isFinite(cantidad) || cantidad <= 0 || (unidad !== 'kg' && !Number.isInteger(cantidad));
       const fecha = fechaHora(retorno.fecha || retorno.guiaFecha || '');
       const tipoRetorno = retorno.tipo === 'sobrante' ? 'Sobrante de ruta'
         : retorno.tipo === 'completo' ? 'Devolución completa'
@@ -1006,14 +960,14 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
           <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: retorno.estado === 'RechazadoBodega' ? 'var(--status-warning-soft)' : 'var(--status-info-soft)', color: 'var(--text-primary)' }}>{retorno.estado === 'RechazadoBodega' ? 'Recontar' : 'Pendiente'}</span>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-          <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Ya recibido</p><p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(aceptado, unidad)}</p></div>
-          <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Falta contar</p><p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(pendiente, unidad)}</p></div>
+          <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Ya registrado en bodega</p><p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(aceptado, unidad)}</p></div>
+          <p className="self-center text-xs" style={{ color: 'var(--text-secondary)' }}>Cuenta la cantidad física que llega ahora.</p>
         </div>
-        <label htmlFor={`retorno-${retorno.id}`} className="mb-1 mt-4 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Cantidad que llegó ({unidad})</label>
-        <input id={`retorno-${retorno.id}`} type="number" inputMode={unidad === 'kg' ? 'decimal' : 'numeric'} min="0" max={pendiente} step={unidad === 'kg' ? '0.01' : '1'} value={valor}
+        <label htmlFor={`retorno-${retorno.id}`} className="mb-1 mt-4 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{unidad === 'kg' ? 'Peso recibido ahora (kg)' : `Cantidad recibida ahora (${unidad})`}</label>
+        <input id={`retorno-${retorno.id}`} type="number" inputMode={unidad === 'kg' ? 'decimal' : 'numeric'} min="0" step={unidad === 'kg' ? '0.01' : '1'} value={valor}
           onChange={event => setCantidadRetorno(prev => ({ ...prev, [retorno.id]: event.target.value }))}
           className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-        {invalida && <p className="mt-1 text-xs" style={{ color: 'var(--status-danger)' }}>Ingresa una cantidad mayor que 0 y no mayor a {mostrarCantidad(pendiente, unidad)}.</p>}
+        <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Administración comparará este conteo con el cierre de ruta.</p>
         <button type="button" disabled={Boolean(procesandoRetorno) || invalida} onClick={() => void resolverRetorno(retorno, 'aceptar')}
           className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
           {procesandoRetorno === retorno.id ? <SpinnerConTexto>Guardando…</SpinnerConTexto> : 'Confirmar lo recibido'}
