@@ -834,10 +834,10 @@ export default function Facturacion({ currentUser, onNavigateToRoute, onCorrectR
                   {expandido && <div className="mt-3 border-t pt-3" style={{ borderColor: 'var(--border-default)' }}>
                     {doc.tipo === 'Factura' ? <>
                       <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>{doc.data.condicion_pago === 'Credito' ? 'Crédito' : 'Contado'}{doc.data.metodo_pago ? ` · ${doc.data.metodo_pago}` : ''}</p>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <button type="button" onClick={() => abrirFactura(doc.data)} className="min-h-11 flex-1 rounded-lg px-3 text-sm font-bold" style={{ background: 'var(--brand-action)', color: 'var(--text-on-action)' }}><FileText className="mr-1 inline h-4 w-4" />Ver / reenviar</button>
-                        <details className="min-w-0 flex-1 rounded-lg border" style={{ borderColor: 'var(--border-default)' }}>
-                          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center rounded-lg px-3 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Más acciones</summary>
+                      <div className="space-y-2">
+                        <button type="button" onClick={() => abrirFactura(doc.data)} className="flex min-h-11 w-full items-center justify-center rounded-lg px-3 text-sm font-bold" style={{ background: 'var(--brand-action)', color: 'var(--text-on-action)' }}><FileText className="mr-1 inline h-4 w-4" />Ver documento</button>
+                        <details className="rounded-lg border" style={{ borderColor: 'var(--border-default)' }}>
+                          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center rounded-lg px-3 text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Más opciones</summary>
                           <div className="grid gap-2 border-t p-2" style={{ borderColor: 'var(--border-default)' }}>
                             <button type="button" onClick={() => imprimirFacturaDesdeLista(doc.data)} className="min-h-11 rounded-lg border px-3 text-sm font-bold" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}><Printer className="mr-1 inline h-4 w-4" />Imprimir</button>
                             {String(doc.data.estado) !== 'Anulada' && String(doc.data.estado) !== 'NotaCredito' && <button type="button" onClick={() => abrirAnulacion(doc.data)} className="min-h-11 rounded-lg border px-3 text-sm font-bold" style={{ background: 'var(--status-danger-soft)', borderColor: 'var(--status-danger)', color: 'var(--text-primary)' }}><XCircle className="mr-1 inline h-4 w-4" />{doc.data.guiaId ? 'Anular venta no entregada' : 'Anular y corregir'}</button>}

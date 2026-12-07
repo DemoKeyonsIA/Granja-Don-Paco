@@ -30,9 +30,12 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
   const puedeElegirGuia = rolesUsuario.some((role) => role === 'Admin' || role === 'Despachador');
   const esVendedorRuta = rolesUsuario.includes('Comercial') && !rolesUsuario.includes('Admin');
   const [guias, setGuias] = useState<any[]>([]);
+  const [cargandoGuias, setCargandoGuias] = useState(true);
+  const [errorCargaGuias, setErrorCargaGuias] = useState(false);
   const [camiones, setCamiones] = useState<any[]>([]);
   const [guiaId, setGuiaId] = useState<string>(initialGuideId || '');
   const [guia, setGuia] = useState<any>(null);
+  const [cargandoDetalleGuia, setCargandoDetalleGuia] = useState(false);
   const [stockCamion, setStockCamion] = useState<any[]>([]);
   const [politicaPrecio, setPoliticaPrecio] = useState<any>(null);
   const [preciosProductos, setPreciosProductos] = useState<Record<string, any>>({});
@@ -84,6 +87,8 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
   const [borradorCliente, setBorradorCliente] = useState({ nombre: '', tipo_documento: 'Fisica', documento_id: '', telefono: '', email: '', direccion: '' });
 
   const fetchBase = useCallback(async () => {
+    setCargandoGuias(true);
+    setErrorCargaGuias(false);
     try {
       const [guiRes, camRes] = await Promise.all([
         fetch('/api/logistica/guias-activas', { headers: sessionHeaders(currentUser.id) }),
@@ -108,11 +113,13 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
         const elegida = guiasVisibles.slice().sort((a: any, b: any) => (prioridadEstado[a.estado] ?? 3) - (prioridadEstado[b.estado] ?? 3))[0];
         if (elegida) setGuiaId(elegida.id);
       }
-    } catch { toast.error('Error al cargar datos de la caja.'); }
+    } catch { setErrorCargaGuias(true); toast.error('Error al cargar datos de la caja.'); }
+    finally { setCargandoGuias(false); }
   }, [currentUser.id, initialGuideId, puedeElegirGuia]);
 
   const loadGuia = useCallback(async (id: string) => {
-    if (!id) { setGuia(null); return; }
+    if (!id) { setGuia(null); setCargandoDetalleGuia(false); return; }
+    setCargandoDetalleGuia(true);
     try {
       const [detRes, invRes] = await Promise.all([
         fetch(`/api/logistica/guias/${id}`, { headers: sessionHeaders(currentUser.id) }),
@@ -144,6 +151,7 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
         }
       }
     } catch { toast.error('Error al cargar la guía.'); }
+    finally { setCargandoDetalleGuia(false); }
   }, [currentUser.id, returnInvoiceId, onReturnHandled, esVendedorRuta]);
 
   useEffect(() => { fetchBase(); }, [fetchBase]);
@@ -663,7 +671,7 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
               </p>
               <div className="route-pos-title-row">
                 <p className="mt-1 min-w-0 truncate text-lg font-extrabold" style={{ color: 'var(--text-primary)' }}>
-                  {guia ? nombreRutaAsignada : 'Cargando ruta asignada…'}
+                  {guia ? nombreRutaAsignada : cargandoGuias || cargandoDetalleGuia ? 'Buscando ruta asignada…' : errorCargaGuias ? 'Error al consultar la ruta' : 'Sin ruta activa'}
                 </p>
                 {guia && <span className="route-pos-status">{estadoRutaLabel}</span>}
                 {guia?.estado === 'EnRuta' && !cajaCerrada && (ventaWizardAbierto ? (
@@ -682,7 +690,7 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
                 ))}
               </div>
               <p className="mt-1 break-words text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                {guia ? `${guia.consecutivo} · ${guia.camionNombre}` : 'El administrador debe asignar un camión y una guía activa.'}
+                  {guia ? `${guia.consecutivo} · ${guia.camionNombre}` : cargandoGuias || cargandoDetalleGuia ? 'Consultando la ruta asignada…' : errorCargaGuias ? 'No se pudo consultar la ruta.' : 'Cuando te asignen una ruta, aparecerá aquí.'}
               </p>
             </div>
             {guia && puedeElegirGuia && !initialGuideId && (
@@ -845,12 +853,15 @@ export default function CajaRuta({ currentUser, initialGuideId, returnInvoiceId,
       )}
 
       {!guia ? (
-        <div className="seller-card-frame rounded-2xl p-10 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-          <Truck className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--text-muted)' }} />
-          <p className="font-semibold" style={{ color: 'var(--text-secondary)' }}>Sin guía activa. El despachador debe crear una guía para vender en ruta.</p>
-          <button type="button" onClick={() => previsualizarTiquete(true)} className="mt-4 min-h-11 rounded-xl border px-4 py-2 text-sm font-bold" style={{ background: 'var(--bg-muted)', color: 'var(--text-primary)', borderColor: 'var(--border-default)' }}>
-            Ver muestra del tiquete · no registra venta
-          </button>
+        <div className="seller-card-frame rounded-2xl p-6 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+          <Truck className="mx-auto mb-3 h-10 w-10" style={{ color: 'var(--text-muted)' }} />
+          {cargandoGuias || cargandoDetalleGuia ? <p className="font-semibold" style={{ color: 'var(--text-secondary)' }}>Buscando la ruta asignada…</p> : errorCargaGuias ? <>
+            <p className="font-semibold" style={{ color: 'var(--text-secondary)' }}>No pudimos cargar tu ruta.</p>
+            <button type="button" onClick={() => void fetchBase()} className="mt-3 min-h-11 rounded-xl px-4 py-2 text-sm font-bold" style={{ background: 'var(--brand-action)', color: 'var(--text-on-action)' }}>Reintentar</button>
+          </> : <>
+            <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>No tienes una ruta activa</p>
+            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Cuando te asignen una ruta, aparecerá aquí.</p>
+          </>}
         </div>
       ) : guia.estado === 'Cargada' ? (
         <section className="seller-card-frame mx-auto w-full max-w-xl rounded-2xl p-5 sm:p-6" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>

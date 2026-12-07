@@ -1668,7 +1668,7 @@ export function registrarRutasCajaCustodia(
       conversionesPendientes: integral.conversionesPendientes,
       puedeCerrarSinDiferencia: integral.puedeCerrarSinDiferencia,
       detalleRetornos: retornos.map((r: any) => ({ id: r.id, etiquetaId: r.etiquetaId, producto: r.producto,
-        cartones: Number(r.cartones), cantidadAceptada: Number(r.cantidadAceptada || 0), ventaRutaId: r.ventaRutaId || null,
+        cartones: Number(r.cartones), unidad: r.unidad || 'cartones', cantidadAceptada: Number(r.cantidadAceptada || 0), ventaRutaId: r.ventaRutaId || null,
         tipo: r.tipo || 'sobrante', peso: r.peso, estado: r.estado })),
       ajustesInventarioAprobados: integral.porProducto.filter((l: any) => l.ajusteInventarioAprobado !== 0).map((l: any) => ({ producto: l.producto, unidad: l.unidad, diferenciaFirmada: l.ajusteInventarioAprobado })),
       etiquetasReingresar: noEntregadas.map((e: any) => ({ etiquetaId: e.id, codigoUnico: e.codigoUnico,

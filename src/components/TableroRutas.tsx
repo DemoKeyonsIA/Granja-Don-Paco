@@ -14,6 +14,17 @@ interface TableroRutasProps {
 
 const fmtCRC = (n: number) => new Intl.NumberFormat('es-CR', { style: 'currency', currency: 'CRC', maximumFractionDigits: 0 }).format(n || 0);
 const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' });
+const formatoCantidad = (cantidad: number) => new Intl.NumberFormat('es-CR', { maximumFractionDigits: 2 }).format(Number(cantidad) || 0);
+const nombreUnidad = (unidad: string) => unidad === 'kg' ? 'kg' : unidad === 'cartones' ? 'cartones' : unidad || 'unidades';
+const totalPorUnidad = (lineas: any[], obtenerCantidad: (linea: any) => number, fallback?: number) => {
+  const totales = new Map<string, number>();
+  for (const linea of lineas || []) {
+    const unidad = String(linea.unidad || 'cartones');
+    totales.set(unidad, (totales.get(unidad) || 0) + (Number(obtenerCantidad(linea)) || 0));
+  }
+  if (!totales.size) return `${formatoCantidad(Number(fallback) || 0)} cartones`;
+  return Array.from(totales, ([unidad, cantidad]) => `${formatoCantidad(cantidad)} ${nombreUnidad(unidad)}`).join(' · ');
+};
 const googleMapsEmbedKey = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_MAPS_EMBED_API_KEY || '';
 
 const ubicacionParada = (parada: any) => {
@@ -153,6 +164,9 @@ export default function TableroRutas({ currentUser }: TableroRutasProps) {
   const [guiaVenta, setGuiaVenta] = useState<any>(null);
   const [guiaMapaId, setGuiaMapaId] = useState('');
   const guiaMapa = guias.find((g: any) => g.guiaId === guiaMapaId) || guias[0] || null;
+  const lineasCuadre = previewCuadre?.cuadre?.porProducto || [];
+  const cantidadCuadre = (campo: string, fallback?: number) => totalPorUnidad(lineasCuadre, linea => Number(linea[campo]) || 0, fallback);
+  const detallePorUnidad = (lineas: any[]) => (lineas || []).map(linea => `${linea.producto}: ${formatoCantidad(linea.cantidad)} ${nombreUnidad(linea.unidad)}`).join(' · ');
 
   // El error llega como string estable: un fallo continuo avisa una sola vez en
   // vez de reventar el toast cada 15 s del polling.
@@ -461,15 +475,15 @@ export default function TableroRutas({ currentUser }: TableroRutasProps) {
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-xl px-3 py-2.5" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)' }}>
                     <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Cargado</p>
-                    <p className="text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{previewCuadre.cuadre.cargado} ct</p>
+                    <p className="break-words text-sm font-extrabold leading-snug" style={{ color: 'var(--text-primary)' }}>{cantidadCuadre('cargado', previewCuadre.cuadre.cargado)}</p>
                   </div>
                   <div className="rounded-xl px-3 py-2.5" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)' }}>
                     <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>A reingresar</p>
-                    <p className="text-sm font-extrabold" style={{ color: 'var(--brand-primary)' }}>{previewCuadre.cuadre.cartonesReingresar} ct</p>
+                    <p className="break-words text-sm font-extrabold leading-snug" style={{ color: 'var(--brand-primary)' }}>{cantidadCuadre('saldoBajoCustodiaCamion', previewCuadre.cuadre.cartonesReingresar)}</p>
                   </div>
                   <div className="rounded-xl px-3 py-2.5" style={{ background: previewCuadre.cuadre.merma > 0 ? 'var(--status-danger-soft)' : 'var(--bg-muted)', border: '1px solid var(--border-default)' }}>
                     <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: previewCuadre.cuadre.merma > 0 ? 'var(--status-danger)' : 'var(--text-muted)' }}>Merma</p>
-                    <p className="text-sm font-extrabold" style={{ color: previewCuadre.cuadre.merma > 0 ? 'var(--status-danger)' : 'var(--text-primary)' }}>{previewCuadre.cuadre.merma} ct</p>
+                    <p className="break-words text-sm font-extrabold leading-snug" style={{ color: previewCuadre.cuadre.merma > 0 ? 'var(--status-danger)' : 'var(--text-primary)' }}>{cantidadCuadre('mermaRegistrada', previewCuadre.cuadre.merma)}</p>
                   </div>
                 </div>
 
@@ -493,7 +507,7 @@ export default function TableroRutas({ currentUser }: TableroRutasProps) {
                     <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Retornos a recibir</p>
                     {previewCuadre.cuadre.detalleRetornos.map((r: any, i: number) => (
                       <p key={i} className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                        {r.producto} · {r.cartones} ct · {r.etiqueta || ''}
+                        {r.producto} · {formatoCantidad(r.cartones)} {nombreUnidad(r.unidad)} · {r.etiqueta || ''}
                       </p>
                     ))}
                   </div>
@@ -548,14 +562,14 @@ export default function TableroRutas({ currentUser }: TableroRutasProps) {
                         : previewCuadre.controlCruzado?.diferencias?.length
                         ? `El vendedor y Bodega reportan cantidades distintas en ${previewCuadre.controlCruzado.diferencias.length} producto(s). Revise cada diferencia antes de aprobar el cierre.`
                         : previewCuadre.cuadre.tieneRetornosPendientes
-                        ? `Hay ${previewCuadre.cuadre.retornoPendiente} ct pendientes de aceptación de Bodega.`
+                        ? `Hay retornos pendientes de aceptación de Bodega: ${cantidadCuadre('retornoPendiente', previewCuadre.cuadre.retornoPendiente)}.`
                         : previewCuadre.cuadre.retornoRechazado > 0
-                        ? `Hay ${previewCuadre.cuadre.retornoRechazado} ct de retornos rechazados que siguen bajo custodia.`
+                        ? `Hay retornos rechazados que siguen bajo custodia: ${cantidadCuadre('retornoRechazado', previewCuadre.cuadre.retornoRechazado)}.`
                         : previewCuadre.cuadre.saldoBajoCustodiaCamion > 0
-                        ? `Bodega todavía debe recibir ${previewCuadre.cuadre.saldoBajoCustodiaCamion} ct que permanecen en el camión.`
+                        ? `Bodega todavía debe recibir lo que permanece en el camión: ${cantidadCuadre('saldoBajoCustodiaCamion', previewCuadre.cuadre.saldoBajoCustodiaCamion)}.`
                         : previewCuadre.cuadre.descuadreFisico > 0
-                        ? `Descuadre físico de ${previewCuadre.cuadre.descuadreFisico} ct: el inventario del camión (${previewCuadre.cuadre.restanteCamion} ct) no coincide con los reingresos (${previewCuadre.cuadre.cartonesReingresar} ct).`
-                        : `Merma de ${previewCuadre.cuadre.merma} ct (${(previewCuadre.cuadre.mermaPct * 100).toFixed(1)}%) supera la tolerancia (${(previewCuadre.toleranciaMermaDefault * 100).toFixed(1)}%).`}
+                        ? `Descuadre físico: ${detallePorUnidad(previewCuadre.cuadre.diferencias || [])}. Revise el inventario del camión y los reingresos.`
+                        : `La merma registrada (${cantidadCuadre('mermaRegistrada', previewCuadre.cuadre.merma)}) supera la tolerancia${new Set(lineasCuadre.map((linea: any) => linea.unidad || 'cartones')).size > 1 ? '' : ` (${(previewCuadre.toleranciaMermaDefault * 100).toFixed(1)}%)`}.`}
                       {' '}Se cerrará con diferencia y quedará pendiente de aprobación.
                     </span>
                   </div>
