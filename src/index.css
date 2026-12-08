@@ -1301,17 +1301,14 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
 .pinar-login-eye { position: absolute; top: 34px; width: 12px; height: 20px; overflow: hidden; border-radius: 50%; background: #F4F4F5; animation: pinar-face-blink 5.2s infinite; transition: height .2s ease, transform .2s ease; }
 .pinar-login-eye--left { left: 28px; }
 .pinar-login-eye--right { right: 28px; }
-.pinar-login-eye i { position: absolute; left: 4px; top: 7px; width: 4px; height: 6px; border-radius: 50%; background: #111326; transition: transform .18s ease; }
-.pinar-login-mouth { position: absolute; left: 50%; bottom: 23px; width: 22px; height: 9px; border-bottom: 2px solid rgba(244,245,250,.84); border-radius: 0 0 18px 18px; transform: translateX(-50%); transition: width .18s ease, height .18s ease, transform .18s ease; }
-.pinar-login-face.is-email .pinar-login-eye i { transform: translateX(-2px); }
-.pinar-login-face.is-password .pinar-login-eye i { transform: translateY(2px); }
+.pinar-login-face.is-email .pinar-login-eye--left { translate: 1px 0; }
+.pinar-login-face.is-email .pinar-login-eye--right { translate: -1px 0; }
+.pinar-login-face.is-password .pinar-login-eye { translate: 0 1px; }
 .pinar-login-face.is-checking .pinar-login-eye { animation-duration: 2.8s; }
 .pinar-login-face.is-success { animation: pinar-face-success .32s ease-out both; }
-.pinar-login-face.is-success .pinar-login-eye { height: 15px; top: 37px; }
-.pinar-login-face.is-success .pinar-login-mouth { width: 24px; height: 10px; }
+.pinar-login-face.is-success .pinar-login-eye { height: 16px; top: 36px; }
 .pinar-login-face.is-error { animation: pinar-face-error .22s ease-out both; }
-.pinar-login-face.is-error .pinar-login-eye i { transform: translateY(2px); }
-.pinar-login-face.is-error .pinar-login-mouth { bottom: 19px; height: 8px; border-bottom: 0; border-top: 2px solid rgba(244,245,250,.84); border-radius: 18px 18px 0 0; }
+.pinar-login-face.is-error .pinar-login-eye { animation-duration: 2.2s; }
 .pinar-auth-footer { display: flex; width: min(560px, 100%); justify-content: center; margin: 22px auto 0; color: #737D91; font-size: 12px; letter-spacing: .015em; }
 .pinar-auth-footer strong { color: #414B65; font-weight: 650; }
 @keyframes pinar-face-blink { 0%, 45%, 49%, 100% { transform: scaleY(1); } 47% { transform: scaleY(.12); } }
@@ -1378,10 +1375,7 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
   .pinar-login-eye { top: 27px; width: 10px; height: 16px; }
   .pinar-login-eye--left { left: 22px; }
   .pinar-login-eye--right { right: 22px; }
-  .pinar-login-eye i { left: 3px; top: 5px; }
-  .pinar-login-mouth { bottom: 17px; }
-  .pinar-login-face.is-success .pinar-login-eye { top: 31px; }
-  .pinar-login-face.is-error .pinar-login-mouth { bottom: 15px; }
+  .pinar-login-face.is-success .pinar-login-eye { top: 29px; }
   .pinar-auth-footer { margin-top: 18px; font-size: 11px; }
   .pinar-login-heading h1 { font-size: 32px; }
   .pinar-login-heading > p { font-size: 14px; }

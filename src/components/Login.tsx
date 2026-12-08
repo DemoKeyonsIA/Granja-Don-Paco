@@ -190,9 +190,8 @@ export default function Login({ onLogin }: LoginProps) {
 function LoginFace({ mood }: { mood: 'idle' | 'email' | 'password' | 'checking' | 'success' | 'error' }) {
   return (
     <div className={`pinar-login-face is-${mood}`} aria-hidden="true">
-      <span className="pinar-login-eye pinar-login-eye--left"><i /></span>
-      <span className="pinar-login-eye pinar-login-eye--right"><i /></span>
-      <span className="pinar-login-mouth" />
+      <span className="pinar-login-eye pinar-login-eye--left" />
+      <span className="pinar-login-eye pinar-login-eye--right" />
     </div>
   );
 }
