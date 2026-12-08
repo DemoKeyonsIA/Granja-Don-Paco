@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogIn, AlertCircle, Hexagon } from 'lucide-react';
+import { LogIn, AlertCircle } from 'lucide-react';
 import { Spinner } from './Spinner';
 import { saveSession } from '../lib/session';
 import { toast } from 'sonner';
@@ -177,13 +177,12 @@ export default function Login({ onLogin }: LoginProps) {
               <DemoRoleButton label="Encargado de granja" onClick={() => autofill('despacho@granja.com')} />
             </div>
           </div>
+          <footer className="pinar-auth-footer" aria-label="Software by Keyons">
+            <span>Software by <strong>Keyons</strong></span>
+          </footer>
         </div>
         </section>
       </main>
-      <footer className="pinar-auth-footer" aria-label="Desarrollado por Keyons">
-        <Hexagon aria-hidden="true" size={17} strokeWidth={2.4} />
-        <span>Software by <strong>Keyons</strong></span>
-      </footer>
     </div>
   );
 }
