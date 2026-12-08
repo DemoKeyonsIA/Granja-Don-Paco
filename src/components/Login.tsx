@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogIn, AlertCircle } from 'lucide-react';
+import { LogIn, AlertCircle, Hexagon } from 'lucide-react';
 import { Spinner } from './Spinner';
 import { saveSession } from '../lib/session';
 import { toast } from 'sonner';
@@ -25,11 +25,13 @@ export default function Login({ onLogin }: LoginProps) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [faceMood, setFaceMood] = useState<'idle' | 'email' | 'password' | 'checking' | 'success' | 'error'>('idle');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    setFaceMood('checking');
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
@@ -41,9 +43,12 @@ export default function Login({ onLogin }: LoginProps) {
         throw new Error(data.error || `Credenciales incorrectas. Accesos demo (Clave: 1234): ${DEMO_ACCOUNTS.join(', ')}`);
       }
       saveSession({ token: data.token, user: data.user }, remember);
+      setFaceMood('success');
+      await new Promise(resolve => window.setTimeout(resolve, 420));
       onLogin(data.user);
     } catch (err: any) {
       setError(err.message || 'Error al iniciar sesión');
+      setFaceMood('error');
     } finally {
       setLoading(false);
     }
@@ -53,6 +58,12 @@ export default function Login({ onLogin }: LoginProps) {
     setEmail(roleEmail);
     setPassword('1234');
     setError(null);
+    setFaceMood('idle');
+  };
+
+  const clearError = () => {
+    if (error) setError(null);
+    if (faceMood === 'error') setFaceMood('idle');
   };
 
   return (
@@ -78,7 +89,7 @@ export default function Login({ onLogin }: LoginProps) {
         <section className="pinar-login-card" aria-labelledby="login-title">
           <div className="pinar-login-content">
             <div className="pinar-login-heading">
-              <div className="pinar-login-mark" aria-hidden="true"><LogIn className="h-6 w-6" /></div>
+              <LoginFace mood={faceMood} />
               <h1 id="login-title">Inicie sesión</h1>
               <p>Ingrese con su cuenta para continuar.</p>
             </div>
@@ -91,11 +102,15 @@ export default function Login({ onLogin }: LoginProps) {
             )}
             
             <div>
-              <label className="block text-sm font-semibold text-stone-600 dark:text-stone-400 mb-1.5">Correo Electrónico</label>
+              <label htmlFor="login-email" className="block text-sm font-semibold text-stone-600 dark:text-stone-400 mb-1.5">Correo Electrónico</label>
               <input 
+                id="login-email"
                 type="email"
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                onChange={e => { setEmail(e.target.value); clearError(); }}
+                onFocus={() => { if (!error && !loading) setFaceMood('email'); }}
+                onBlur={() => { if (!error && !loading) setFaceMood('idle'); }}
+                aria-invalid={Boolean(error)}
                 className="w-full rounded-xl border border-stone-200 dark:border-neutral-600 px-4 py-3 text-stone-800 dark:text-white bg-stone-50 dark:bg-neutral-700/50 focus:border-transparent focus:ring-2 transition-all outline-none"
                 style={{ '--tw-ring-color': 'color-mix(in srgb, var(--brand-primary) 30%, transparent)' } as any}
                 placeholder="usuario@granja.com"
@@ -104,11 +119,15 @@ export default function Login({ onLogin }: LoginProps) {
             </div>
             
             <div>
-              <label className="block text-sm font-semibold text-stone-600 dark:text-stone-400 mb-1.5">Contraseña</label>
+              <label htmlFor="login-password" className="block text-sm font-semibold text-stone-600 dark:text-stone-400 mb-1.5">Contraseña</label>
               <input 
+                id="login-password"
                 type="password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={e => { setPassword(e.target.value); clearError(); }}
+                onFocus={() => { if (!error && !loading) setFaceMood('password'); }}
+                onBlur={() => { if (!error && !loading) setFaceMood('idle'); }}
+                aria-invalid={Boolean(error)}
                 className="w-full rounded-xl border border-stone-200 dark:border-neutral-600 px-4 py-3 text-stone-800 dark:text-white bg-stone-50 dark:bg-neutral-700/50 focus:border-transparent focus:ring-2 transition-all outline-none"
                 style={{ '--tw-ring-color': 'color-mix(in srgb, var(--brand-primary) 30%, transparent)' } as any}
                 placeholder="••••"
@@ -144,7 +163,7 @@ export default function Login({ onLogin }: LoginProps) {
               style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}
             >
               {loading ? <Spinner className="mr-2" /> : <LogIn className="w-5 h-5 mr-2" />}
-              {loading ? 'Verificando...' : 'Ingresar al Sistema'}
+              {faceMood === 'success' ? '¡Acceso correcto!' : loading ? 'Verificando...' : 'Ingresar al Sistema'}
             </button>
           </form>
           
@@ -161,6 +180,24 @@ export default function Login({ onLogin }: LoginProps) {
         </div>
         </section>
       </main>
+      <footer className="pinar-auth-footer" aria-label="Desarrollado por Keyons">
+        <Hexagon aria-hidden="true" size={17} strokeWidth={2.4} />
+        <span>Software by <strong>Keyons</strong></span>
+      </footer>
+    </div>
+  );
+}
+
+function LoginFace({ mood }: { mood: 'idle' | 'email' | 'password' | 'checking' | 'success' | 'error' }) {
+  return (
+    <div className={`pinar-login-face is-${mood}`} aria-hidden="true">
+      <span className="pinar-login-eye pinar-login-eye--left"><i /></span>
+      <span className="pinar-login-eye pinar-login-eye--right"><i /></span>
+      <span className="pinar-login-brow pinar-login-brow--left" />
+      <span className="pinar-login-brow pinar-login-brow--right" />
+      <span className="pinar-login-mouth" />
+      <span className="pinar-login-hand pinar-login-hand--left" />
+      <span className="pinar-login-hand pinar-login-hand--right" />
     </div>
   );
 }
