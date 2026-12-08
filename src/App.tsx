@@ -317,6 +317,8 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
   };
 
   const modulos = useMemo(() => modulosVisibles(userRoles), [userRoles]);
+  const topbarTitle = breadcrumbDe(activeTab as ModuleId, subTab, userRoles)?.[0]
+    ?? labelDeModulo(activeTab as ModuleId, userRoles);
 
   const navegarComoComercial = (destino: 'ruta' | 'facturas' | 'clientes') => {
     subTabManual.current = true;
@@ -518,6 +520,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
             >
               <Menu className="w-6 h-6" />
             </button>
+            {!vistaVendedorMovil && <span className="pinar-mobile-page-title">{topbarTitle}</span>}
             <div className={cn('seller-module-search hidden md:flex items-center rounded-lg px-3 py-2 w-64 transition-all', vistaVendedorMovil && 'seller-hide-module-search')} style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)' }}>
               <Search className="w-4 h-4 mr-2" style={{ color: 'var(--text-muted)' }} />
               <input 
@@ -531,11 +534,21 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
             </div>
           </div>
           <div className="flex items-center space-x-2">
+            {!vistaVendedorMovil && userRoles.some(role => role === 'Admin' || role === 'Socio') && (
+              <button
+                type="button"
+                aria-label="Abrir asistente Estela"
+                onClick={() => setIsEstelaOpen(true)}
+                className="pinar-mobile-assistant lg:hidden"
+              >
+                <Sparkles className="h-5 w-5" />
+              </button>
+            )}
             {/* User Dropdown Menu */}
             <div className="relative">
               <button onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg transition-colors">
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+                className="pinar-user-menu-button flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg transition-colors">
+                <div className="pinar-user-avatar w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
                   {currentUser.name.charAt(0)}
                 </div>
                 <div className="hidden md:flex flex-col items-start">
@@ -672,7 +685,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
             {/* Floating Bubble */}
             <button
               onClick={() => setIsEstelaOpen(!isEstelaOpen)}
-              className={`fixed right-4 z-50 w-16 h-16 rounded-full items-center justify-center shadow-xl transition-transform hover:scale-105 ${isEstelaOpen ? 'hidden lg:flex bottom-4' : 'flex bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4'} ${ocultarEstelaEnMovil ? 'estela-oculta-en-movil' : ''}`}
+              className={`app-estela-fab fixed right-4 z-50 w-16 h-16 rounded-full items-center justify-center shadow-xl transition-transform hover:scale-105 ${isEstelaOpen ? 'hidden lg:flex bottom-4' : 'flex bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-4'} ${ocultarEstelaEnMovil ? 'estela-oculta-en-movil' : ''}`}
               style={{ background: '#5D78B8', color: '#FFFFFF' }}
               aria-label="Abrir Estela AI"
             >
@@ -694,9 +707,9 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
             if (!crumbs) return null;
             const [mLabel, sLabel] = crumbs;
             const volverAlModulo = () => setSubTab(subTabPorDefecto(activeTab as ModuleId, userRoles));
-            if (!sLabel) return <div className="flex items-center gap-2 text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}><button type="button" onClick={volverAlModulo} className="rounded px-1 -mx-1 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: 'var(--text-muted)' }}>{mLabel}</button></div>;
+            if (!sLabel) return <div className="pinar-breadcrumb flex items-center gap-2 text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}><button type="button" onClick={volverAlModulo} className="rounded px-1 -mx-1 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: 'var(--text-muted)' }}>{mLabel}</button></div>;
             return (
-              <div className="flex items-center gap-2 text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}>
+              <div className="pinar-breadcrumb flex items-center gap-2 text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}>
                 <button type="button" onClick={volverAlModulo} className="rounded px-1 -mx-1 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: 'var(--text-muted)' }}>{mLabel}</button>
                 <ChevronRight className="w-3 h-3" />
                 <span style={{ color: 'var(--text-primary)' }}>{sLabel}</span>
@@ -803,7 +816,14 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
                   que el tab activo y el breadcrumb lo pueda leer. */}
               {renderFilaTabs(subTabsInternosDe('finanzas', subTab), 'secundario')}
               <Suspense fallback={<ModuleLoading />}><div className="animate-in fade-in">
-                {subTab === 'resumen' && <FinanzasResumen currentUser={currentUser} onNavigate={setSubTab} />}
+                {subTab === 'resumen' && <FinanzasResumen currentUser={currentUser} onNavigate={(tab) => {
+                  if (tab === 'operaciones') {
+                    setActiveTab('operaciones');
+                    setSubTab(subTabPorDefecto('operaciones', userRoles));
+                    return;
+                  }
+                  setSubTab(tab);
+                }} />}
                 {subTab === 'documentos' && <Facturacion currentUser={currentUser} onNavigateToBodega={() => { setActiveTab('operaciones'); setSubTab('control'); }} />}
                 {subTab === 'gastos-ruta' && <GastosRutaAdmin currentUser={currentUser} />}
                 {subTab === 'cobranza' && <Cobranza currentUser={currentUser} />}

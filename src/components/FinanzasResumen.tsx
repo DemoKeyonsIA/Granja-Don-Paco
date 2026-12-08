@@ -188,6 +188,7 @@ const accionParaAviso = (aviso?: Aviso): { tab: string; texto: string } | null =
   if (aviso.id.startsWith('aging') || aviso.id === 'devengado-cobrado') return { tab: 'cobranza', texto: 'Ver cobranza' };
   if (aviso.id === 'gasto-concentrado') return { tab: 'gastos-ruta', texto: 'Ver gastos' };
   if (aviso.id === 'utilidad-negativa') return { tab: 'reporte:financiero', texto: 'Ver resultado' };
+  if (aviso.id.startsWith('operativo-')) return { tab: 'operaciones', texto: 'Revisar operación' };
   return null;
 };
 
@@ -325,9 +326,13 @@ export default function FinanzasResumen({ currentUser, onNavigate }: { currentUs
   const puedeRegistrar = rolesUsuario.includes('Admin');
   const navegar = (tab: string) => onNavigate?.(tab);
   const primerNombre = currentUser.name.trim().split(/\s+/)[0] || 'equipo';
-  const hora = new Date().getHours();
+  const fechaActual = new Date();
+  const hora = fechaActual.getHours();
   const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
-  const fechaHoy = new Intl.DateTimeFormat('es-CR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const diaSemana = new Intl.DateTimeFormat('es-CR', { weekday: 'long' }).format(fechaActual);
+  const fechaDia = new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'long' }).format(fechaActual);
+  const reloj = new Intl.DateTimeFormat('es-CR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(fechaActual);
+  const fechaHoy = `${diaSemana.charAt(0).toLocaleUpperCase('es-CR')}${diaSemana.slice(1)} ${fechaDia} · ${reloj}`;
 
   return (
     <div className="pinar-dashboard space-y-7" data-testid="finanzas-resumen">
@@ -342,15 +347,19 @@ export default function FinanzasResumen({ currentUser, onNavigate }: { currentUs
       <div className="pinar-dashboard-overview">
         <section className="pinar-attention-panel" data-testid="finanzas-resumen-prioridad">
           <div className="pinar-panel-title">
-            <div><h2>Requiere atención</h2><p>Asuntos importantes para revisar</p></div>
+            <h2>Requiere su atención</h2>
             <span className="pinar-count-badge">{avisos.length}</span>
           </div>
           {avisos.length ? (
             <ul className="pinar-attention-list" aria-label="Asuntos que requieren atención">
               {avisos.slice(0, 7).map(a => {
                 const accion = accionParaAviso(a);
+                const IconoAviso = a.id.startsWith('operativo-') || a.nivel === 'alto'
+                  ? AlertTriangle
+                  : a.id === 'gasto-concentrado' ? DollarSign
+                    : a.id.startsWith('aging') ? Clock : ClipboardList;
                 return <li key={a.id}>
-                  <span className={`pinar-attention-dot ${ESTILO_NIVEL[a.nivel].punto}`} aria-hidden="true" />
+                  <span className={`pinar-attention-icon is-${a.nivel}`} aria-hidden="true"><IconoAviso className="h-4 w-4" /></span>
                   <div className="pinar-attention-copy"><strong>{a.titulo}</strong><span>{a.detalle}</span></div>
                   {a.monto !== null && <span className="pinar-attention-amount">{fmtCRC(a.monto)}</span>}
                   {accion && <button type="button" className="pinar-row-action" aria-label={accion.texto} onClick={() => navegar(accion.tab)}><ArrowRight className="h-4 w-4" /></button>}

@@ -1098,6 +1098,12 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
    atención con filas editoriales, superficies translúcidas y azul atmosférico.
    Se conserva el flujo operativo de Granja y se adapta la presentación. */
 .app-shell--pinar-inspired:not(.app-shell--seller) {
+  --brand-primary: #111326;
+  --brand-primary-light: #729BDD;
+  --brand-primary-dark: #10122A;
+  --brand-primary-soft: #D6E2F4;
+  --brand-action: #111326;
+  --brand-action-hover: #292B3E;
   --pinar-nav-active: #729BDD;
   --pinar-nav-active-text: #10122A;
   --bg-page: #E8EFF9;
@@ -1112,7 +1118,9 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
   --text-muted: #626B80;
   --text-link: #496192;
   background: linear-gradient(135deg, #C5D8F2 0%, #E8EFF9 52%, #D6E3F5 100%);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'TASA Orbiter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--font-body);
 }
 
 .app-shell--pinar-inspired:not(.app-shell--seller) .desktop-sidebar {
@@ -1130,6 +1138,9 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
 .pinar-brand-identity img { width: 58px; height: 58px; border-radius: 14px; }
 .pinar-brand-name { color: #10122A; font-size: 20px; font-weight: 500; letter-spacing: -.045em; line-height: 1.2; }
 .pinar-brand-subtitle { margin-top: 4px; color: #626B80; font-size: 13px; }
+.pinar-mobile-page-title { display: none; color: #171A2D; font-size: 17px; font-weight: 500; letter-spacing: -.025em; }
+.pinar-mobile-assistant { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 50%; background: #729BDD; color: #10122A; }
+.app-shell--pinar-inspired:not(.app-shell--seller) .pinar-user-avatar { border-radius: 50% !important; }
 
 .app-shell--pinar-inspired:not(.app-shell--seller) .desktop-sidebar > .flex-1 {
   padding: 26px 0 !important;
@@ -1167,10 +1178,24 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
   .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content { padding: 40px clamp(28px, 4vw, 76px) 56px !important; }
 }
 .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content {
-  background:
-    radial-gradient(ellipse at 75% 5%, rgba(114, 155, 221, .24), transparent 43%),
-    linear-gradient(125deg, rgba(201, 219, 244, .82), rgba(237, 242, 250, .88) 62%, rgba(206, 222, 244, .76));
+  background: #F4F4F5;
 }
+.app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content:has(.pinar-dashboard) {
+  background:
+    radial-gradient(ellipse at 76% 4%, rgba(114, 155, 221, .24), transparent 44%),
+    linear-gradient(125deg, #C8D9F1 0%, #E3EAF5 48%, #C8D9F1 100%);
+}
+.app-shell--pinar-inspired:not(.app-shell--seller) .pinar-topbar {
+  min-height: 56px;
+  padding-inline: 16px !important;
+  background: #F4F4F5 !important;
+  border-bottom-color: #E5E6E9 !important;
+}
+.app-shell--pinar-inspired:not(.app-shell--seller) .pinar-mobile-page-title { display: block; }
+.app-shell--pinar-inspired:not(.app-shell--seller) .seller-bottom-nav { display: none !important; }
+.app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content { padding-bottom: 24px !important; }
+.app-shell--pinar-inspired:not(.app-shell--seller) .app-estela-fab { display: none !important; }
+.app-shell--pinar-inspired:not(.app-shell--seller) .pinar-user-menu-button { padding-right: 2px !important; }
 .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content > div:first-child {
   max-width: 1680px;
   margin-inline: auto;
@@ -1184,11 +1209,11 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
   min-height: 154px;
   padding: 4px 0 28px;
 }
-.pinar-dashboard-date { color: #496192; font-size: 14px; font-weight: 500; text-transform: capitalize; }
+.pinar-dashboard-date { color: #496192; font-size: 14px; font-weight: 500; text-transform: none; }
 .pinar-dashboard-greeting h1 {
   margin-top: 12px;
   color: #10122A;
-  font-size: clamp(36px, 4.2vw, 64px);
+  font-size: clamp(30px, 3.6vw, 56px);
   font-weight: 400;
   letter-spacing: -.065em;
   line-height: 1.05;
@@ -1205,20 +1230,20 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
   backdrop-filter: blur(16px);
 }
 .pinar-attention-panel { min-width: 0; padding: 28px 34px 18px; }
-.pinar-panel-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid #BFD0E8; }
-.pinar-panel-title h2 { color: #10122A; font-size: clamp(22px, 2vw, 30px); font-weight: 400; letter-spacing: -.04em; }
-.pinar-panel-title p { margin-top: 4px; color: #65718A; font-size: 13px; }
-.pinar-count-badge { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #D6E2F4; color: #10122A; font-size: 15px; font-weight: 600; }
+.pinar-panel-title { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding-bottom: 18px; border-bottom: 1px solid #BFD0E8; }
+.pinar-panel-title h2 { color: #10122A; font-size: clamp(20px, 1.8vw, 28px); font-weight: 400; letter-spacing: -.04em; }
+.pinar-panel-title p { display: none; }
+.pinar-count-badge { color: #496192; font-size: 15px; font-weight: 500; }
 .pinar-attention-list { list-style: none; padding: 0; margin: 0; }
 .pinar-attention-list li { display: flex; min-height: 80px; align-items: center; gap: 18px; padding: 14px 3px; border-bottom: 1px solid #C7D6EA; }
 .pinar-attention-list li:last-child { border-bottom: 0; }
-.pinar-attention-dot { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px; background: #D6E2F4; }
-.pinar-attention-dot.bg-red-500, .pinar-attention-dot.bg-rose-500, .pinar-attention-dot.bg-amber-500 { background: #E4A39C; }
-.pinar-attention-dot.bg-blue-500, .pinar-attention-dot.bg-sky-500 { background: #D6E2F4; }
-.pinar-attention-dot.bg-emerald-500, .pinar-attention-dot.bg-green-500 { background: #C9DBCC; }
+.pinar-attention-icon { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border-radius: 10px; background: #D6E2F4; color: #344A72; }
+.pinar-attention-icon.is-high { background: #E4A39C; color: #39252B; }
+.pinar-attention-icon.is-medium { background: #E8DFC6; color: #55462F; }
+.pinar-attention-icon.is-low { background: #D6E2F4; color: #344A72; }
 .pinar-attention-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 5px; }
-.pinar-attention-copy strong { color: #171A2D; font-size: 15px; font-weight: 500; }
-.pinar-attention-copy span { color: #53617A; font-size: 13px; line-height: 1.45; }
+.pinar-attention-copy strong { color: #171A2D; font-size: 16px; font-weight: 500; }
+.pinar-attention-copy span { color: #53617A; font-size: 14px; line-height: 1.45; }
 .pinar-attention-amount { color: #171A2D; font-size: 15px; white-space: nowrap; }
 .pinar-row-action { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 50%; color: #496192; transition: background .15s ease, transform .15s ease; }
 .pinar-row-action:hover { background: #DCE7F6; transform: translateX(2px); }
@@ -1252,53 +1277,32 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
 .app-shell--pinar-inspired:not(.app-shell--seller) button[style*="var(--brand-primary)"] { box-shadow: 0 10px 25px rgba(17, 19, 38, .15); }
 
 .pinar-login-screen {
-  min-height: 100vh;
-  padding: clamp(20px, 4vw, 56px);
-  background:
-    radial-gradient(ellipse at 18% 12%, rgba(255,255,255,.36), transparent 33%),
-    linear-gradient(125deg, #78A0D8 0%, #A9C3E9 42%, #DCE8F8 100%);
-}
-.pinar-login-card {
-  display: grid;
-  width: min(1100px, 100%);
-  max-width: 1100px !important;
-  min-height: 690px;
-  grid-template-columns: minmax(280px, .78fr) minmax(0, 1.22fr);
-  border: 1px solid rgba(255,255,255,.72) !important;
-  border-radius: 38px !important;
-  background: #F7F7F8 !important;
-  box-shadow: 0 26px 90px rgba(17, 32, 62, .22) !important;
-}
-.pinar-login-brand {
   display: flex;
-  min-height: 100%;
+  min-height: 100vh;
   flex-direction: column;
-  justify-content: center;
-  padding: 56px 34px !important;
-  background: linear-gradient(155deg, #D9E6F7, #AEC7E9) !important;
-  color: #10122A !important;
+  background: #78A0D8;
 }
-.pinar-login-brand-content { z-index: 1; }
-.pinar-login-orb { pointer-events: none; background: rgba(255,255,255,.46); }
-.pinar-login-orb--top { width: 260px !important; height: 260px !important; transform: translate(34%, -48%); }
-.pinar-login-orb--bottom { width: 190px !important; height: 190px !important; transform: translate(-38%, 42%); }
-.pinar-login-logo { width: 152px !important; height: 152px !important; margin: 0 auto 30px !important; border: 0 !important; border-radius: 28px !important; box-shadow: 0 10px 28px rgba(17,32,62,.12) !important; }
-.pinar-login-brand h1 { color: #111326; font-size: 32px; font-weight: 500; letter-spacing: -.055em; }
-.pinar-login-brand p { color: #4E5D79; font-size: 16px; }
-.pinar-login-content { display: flex; flex-direction: column; justify-content: center; padding: clamp(38px, 5vw, 76px) !important; }
-.pinar-login-heading { margin-bottom: 34px; }
-.pinar-login-eyebrow { color: #496192; font-size: 13px; font-weight: 600; letter-spacing: .13em; text-transform: uppercase; }
-.pinar-login-heading h2 { margin-top: 10px; color: #111326; font-size: clamp(34px, 4vw, 52px); font-weight: 400; letter-spacing: -.065em; line-height: 1.1; }
-.pinar-login-heading > p:last-child { margin-top: 10px; color: #596176; font-size: 16px; }
-.pinar-login-form { gap: 23px !important; }
+.pinar-auth-brandbar { display: flex; min-height: 68px; align-items: center; padding: 8px clamp(18px, 3vw, 42px); background: #F4F4F5; border-bottom: 1px solid #E1E3E8; }
+.pinar-auth-brand { display: flex; align-items: center; gap: 12px; }
+.pinar-auth-logo { width: 42px; height: 42px; border: 1px solid #C9D7EC; object-fit: contain; background: #F4F4F5; }
+.pinar-auth-brand p { color: #171A2D; font-size: 16px; line-height: 1.25; font-weight: 500; }
+.pinar-auth-brand span { color: #626B80; font-size: 12px; line-height: 1.3; }
+.pinar-auth-stage { display: grid; flex: 1; place-items: center; padding: clamp(24px, 5vw, 64px); background: linear-gradient(135deg, #7199D0 0%, #91B0E0 52%, #BBD0ED 100%); }
+.pinar-login-card { width: min(900px, 100%); min-height: min(780px, calc(100vh - 140px)); display: flex; align-items: center; justify-content: center; border: 0 !important; border-radius: 0 !important; background: #F4F4F5 !important; box-shadow: none !important; }
+.pinar-login-content { width: min(680px, 100%); display: flex; flex-direction: column; justify-content: center; padding: clamp(34px, 5vw, 72px) !important; }
+.pinar-login-heading { margin: 0 auto 32px; text-align: center; }
+.pinar-login-mark { display: grid; width: 56px; height: 56px; place-items: center; margin: 0 auto 24px; border-radius: 50%; background: #729BDD; color: #F4F4F5; }
+.pinar-login-heading h1 { margin-top: 0; color: #111326; font-size: clamp(32px, 4.2vw, 48px); font-weight: 400; letter-spacing: -.06em; line-height: 1.1; }
+.pinar-login-heading > p { margin-top: 12px; color: #596176; font-size: 16px; }
+.pinar-login-form { gap: 23px !important; width: min(560px, 100%); margin-inline: auto; }
 .pinar-login-form label { color: #4D566B !important; font-size: 15px !important; font-weight: 500 !important; }
-.pinar-login-form input:not([type="checkbox"]) { height: 62px; padding-inline: 18px; border: 1px solid #D1D4DC !important; border-radius: 14px !important; background: #F0F1F3 !important; color: #111326 !important; font-size: 17px; }
+.pinar-login-form input:not([type="checkbox"]) { height: 62px; padding-inline: 18px; border: 1px solid #D1D4DC !important; border-radius: 0 !important; background: #E7E8EB !important; color: #111326 !important; font-size: 17px; }
 .pinar-login-form input:not([type="checkbox"]):focus { border-color: #496192 !important; box-shadow: 0 0 0 3px rgba(114,155,221,.22); }
 .pinar-login-form button[type="submit"] { min-height: 64px; border-radius: 999px !important; background: #111326 !important; color: #FFFFFF !important; font-size: 17px; }
 .pinar-login-form button[type="button"] { font-size: 13px !important; }
-.pinar-login-demo { margin-top: 32px !important; border-color: #DDE1E9 !important; }
+.pinar-login-demo { width: min(560px, 100%); margin: 30px auto 0 !important; border-color: #DDE1E9 !important; }
 .pinar-login-demo > p { color: #65718A !important; font-size: 12px !important; }
-.pinar-login-demo button { border-color: #D9DCE3 !important; border-radius: 11px !important; background: #EAEBEE !important; color: #30364A !important; }
+.pinar-login-demo button { border-color: #D9DCE3 !important; border-radius: 0 !important; background: #E7E8EB !important; color: #30364A !important; }
 
 .dark .app-shell--pinar-inspired:not(.app-shell--seller) {
   --pinar-nav-active: #496192;
@@ -1325,30 +1329,53 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
 .dark .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-aside-card,
 .dark .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-dashboard details { background: rgba(25, 28, 50, .92) !important; border-color: #353A54 !important; }
 
+@media (max-width: 1023px) {
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content:has(.pinar-dashboard) { background: #F4F4F5; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-breadcrumb { display: none !important; }
+}
+
 @media (max-width: 760px) {
-  .pinar-login-screen { padding: 14px; }
-  .pinar-login-card { display: flex; min-height: auto; flex-direction: column; border-radius: 26px !important; }
-  .pinar-login-brand { min-height: 210px; padding: 24px 18px !important; }
-  .pinar-login-logo { width: 76px !important; height: 76px !important; margin-bottom: 12px !important; border-radius: 18px !important; }
-  .pinar-login-brand h1 { font-size: 23px; }
-  .pinar-login-brand p { margin-top: 4px !important; font-size: 14px; }
-  .pinar-login-orb--top { width: 150px !important; height: 150px !important; }
-  .pinar-login-orb--bottom { width: 110px !important; height: 110px !important; }
-  .pinar-login-content { padding: 28px 22px !important; }
-  .pinar-login-heading { margin-bottom: 22px; }
-  .pinar-login-heading h2 { font-size: 34px; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-mobile-page-title { font-size: 16px; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-topbar { min-height: 54px; padding: 6px 12px !important; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-topbar > div:first-child { gap: 8px !important; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-topbar > div:last-child { gap: 6px !important; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-topbar .seller-mobile-menu-toggle { margin-left: -4px !important; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-user-avatar { width: 36px !important; height: 36px !important; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content { padding: 16px 16px 28px !important; }
+  .app-shell--pinar-inspired:not(.app-shell--seller) .pinar-main-content > div:first-child { margin-bottom: 12px; }
+  .pinar-auth-brandbar { min-height: 58px; padding-inline: 16px; }
+  .pinar-auth-logo { width: 36px; height: 36px; }
+  .pinar-auth-stage { place-items: start center; padding: 18px 14px 28px; }
+  .pinar-login-card { min-height: 0; }
+  .pinar-login-content { padding: 30px 22px !important; }
+  .pinar-login-heading { margin-bottom: 24px; }
+  .pinar-login-mark { width: 48px; height: 48px; margin-bottom: 18px; }
+  .pinar-login-heading h1 { font-size: 32px; }
+  .pinar-login-heading > p { font-size: 14px; }
+  .pinar-login-demo { margin-top: 24px !important; padding-top: 20px !important; }
   .pinar-login-demo .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  .pinar-dashboard-greeting { min-height: auto; padding-bottom: 18px; }
+  .pinar-dashboard-greeting { min-height: auto; padding: 0 0 16px; }
+  .pinar-dashboard-greeting h1 { margin-top: 8px; font-size: 28px; letter-spacing: -.055em; }
+  .pinar-dashboard-date { font-size: 12px; text-transform: none; }
+  .pinar-dashboard-subtitle { margin-top: 6px; font-size: 14px; }
   .pinar-dashboard-overview { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .pinar-dashboard-aside { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .pinar-attention-panel { padding: 21px 19px 14px; border-radius: 26px !important; }
-  .pinar-attention-list li { gap: 11px; min-height: 72px; }
-  .pinar-attention-dot { width: 34px; height: 34px; flex-basis: 34px; border-radius: 10px; }
-  .pinar-attention-copy strong { font-size: 13px; }
-  .pinar-attention-copy span { font-size: 12px; }
-  .pinar-attention-amount { font-size: 12px; }
-  .pinar-aside-card { min-height: 122px; padding: 18px 16px; border-radius: 24px !important; }
-  .pinar-aside-card > strong { font-size: 23px; }
+  .pinar-attention-panel { padding: 0; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; backdrop-filter: none; }
+  .pinar-panel-title { padding: 2px 0 12px; gap: 8px; }
+  .pinar-panel-title h2 { font-size: 20px; }
+  .pinar-count-badge { font-size: 13px; }
+  .pinar-attention-list li { gap: 12px; min-height: 78px; padding: 13px 4px; }
+  .pinar-attention-icon { width: 36px; height: 36px; flex-basis: 36px; border-radius: 8px; }
+  .pinar-attention-copy { gap: 3px; }
+  .pinar-attention-copy strong { font-size: 14px; }
+  .pinar-attention-copy span { font-size: 13px; }
+  .pinar-attention-amount { font-size: 13px; }
+  .pinar-row-action { width: 32px; height: 32px; flex-basis: 32px; }
+  .pinar-dashboard-aside { display: flex; flex-direction: column; gap: 12px; }
+  .pinar-aside-card { min-height: 112px; padding: 18px 20px; border-radius: 24px !important; }
+  .pinar-aside-card > strong { margin-top: 6px; font-size: 25px; }
+  .pinar-period-section { margin-top: 22px; }
+  .pinar-period-heading { margin-bottom: 12px; }
+  .pinar-period-heading h2 { font-size: 20px; }
   .pinar-dashboard [data-testid="finanzas-tarjetas"] > * { min-width: 0; }
 }
 

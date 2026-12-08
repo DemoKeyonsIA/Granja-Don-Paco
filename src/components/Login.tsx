@@ -56,33 +56,32 @@ export default function Login({ onLogin }: LoginProps) {
   };
 
   return (
-    <div className="pinar-login-screen min-h-screen flex flex-col justify-center items-center p-4">
-      <div className="pinar-login-card max-w-md w-full rounded-3xl shadow-2xl border overflow-hidden">
-        <div className="pinar-login-brand pt-10 pb-8 px-6 text-center relative overflow-hidden">
-          <div className="pinar-login-orb pinar-login-orb--top absolute top-0 right-0 w-32 h-32 rounded-full" />
-          <div className="pinar-login-orb pinar-login-orb--bottom absolute bottom-0 left-0 w-24 h-24 rounded-full" />
-          <div className="pinar-login-brand-content relative">
-            <div className="pinar-login-logo mx-auto mb-4 flex h-24 w-44 max-w-full items-center justify-center overflow-hidden rounded-xl border border-white/30 bg-white shadow-sm">
-              <img
-                src="/granja-don-paco-logo.png"
-                alt="Granja Don Paco · Siempre frescos"
-                width={447}
-                height={447}
-                draggable={false}
-                className="h-full w-full object-cover object-center"
-              />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight">Granja Don Paco</h1>
-            <p className="text-sm font-medium mt-2 opacity-80">Origen cuidado · calidad cercana</p>
+    <div className="pinar-login-screen">
+      <header className="pinar-auth-brandbar">
+        <div className="pinar-auth-brand">
+          <img
+            src="/granja-don-paco-logo.png"
+            alt=""
+            width={48}
+            height={48}
+            draggable={false}
+            className="pinar-auth-logo"
+          />
+          <div>
+            <p>Granja Don Paco</p>
+            <span>Operación avícola</span>
           </div>
         </div>
-        
-        <div className="pinar-login-content p-8">
-          <div className="pinar-login-heading">
-            <p className="pinar-login-eyebrow">Acceso seguro</p>
-            <h2>Inicie sesión</h2>
-            <p>Ingrese con su cuenta para continuar.</p>
-          </div>
+      </header>
+
+      <main className="pinar-auth-stage">
+        <section className="pinar-login-card" aria-labelledby="login-title">
+          <div className="pinar-login-content">
+            <div className="pinar-login-heading">
+              <div className="pinar-login-mark" aria-hidden="true"><LogIn className="h-6 w-6" /></div>
+              <h1 id="login-title">Inicie sesión</h1>
+              <p>Ingrese con su cuenta para continuar.</p>
+            </div>
           <form onSubmit={handleSubmit} className="pinar-login-form space-y-5">
             {error && (
               <div className="bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 p-4 rounded-xl text-sm border border-red-100 dark:border-red-800/30 flex items-start animate-in fade-in zoom-in-95">
@@ -150,7 +149,7 @@ export default function Login({ onLogin }: LoginProps) {
           </form>
           
           <div className="pinar-login-demo mt-8 pt-6 border-t border-stone-100 dark:border-neutral-700">
-            <p className="text-xs text-stone-400 dark:text-stone-500 font-semibold uppercase tracking-wider text-center mb-3">Accesos Rápidos (Demo)</p>
+            <p className="text-xs text-stone-400 dark:text-stone-500 font-semibold uppercase tracking-wider text-center mb-3">Accesos de prueba</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <DemoRoleButton label="Administrador" onClick={() => autofill('admin@granja.com')} />
               <DemoRoleButton label="Comercial · ventas y reparto" onClick={() => autofill('vendedor@granja.com')} />
@@ -160,7 +159,8 @@ export default function Login({ onLogin }: LoginProps) {
             </div>
           </div>
         </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }
