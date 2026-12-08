@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=TASA+Orbiter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=TASA+Orbiter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -585,6 +585,86 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
 
 @media (prefers-reduced-motion: reduce) {
   .estela-breath { animation: none; }
+}
+
+/* Inspiración visual de Pinar del Río: tipografía editorial, superficies claras,
+   azul tinta y divisiones discretas. Se limita al shell de la aplicación para
+   conservar la lógica y el lenguaje operativo de cada módulo. */
+.app-shell--pinar-inspired {
+  --brand-action: #111326;
+  --brand-action-hover: #292B3E;
+  --bg-page: #F5F5F6;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F9FAFB;
+  --bg-elevated: #FFFFFF;
+  --bg-muted: #F0F1F3;
+  --bg-input: #FFFFFF;
+  --bg-sidebar: #FFFFFF;
+  --bg-sidebar-hover: #F5F6F8;
+  --bg-sidebar-active: #E8EEF7;
+  --border-default: #E1E3E8;
+  --border-muted: #ECEEF1;
+  --border-strong: #B8BBC4;
+  --text-primary: #111326;
+  --text-secondary: #44475A;
+  --text-muted: #747685;
+  --text-disabled: #A8AAB5;
+  --text-on-sidebar: #111326;
+  --text-link: #496192;
+  --focus-ring: #729BDD;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --r-component: 20px;
+  --r-card: 26px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --shadow-card: 0 1px 3px rgba(17, 19, 38, 0.035);
+  font-family: var(--font-body);
+}
+
+.app-shell--pinar-inspired :is(h1, h2) {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+.app-shell--pinar-inspired h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.app-shell--pinar-inspired .card-surface,
+.app-shell--pinar-inspired .card-elevated { border-color: var(--border-default); box-shadow: var(--shadow-card); }
+.app-shell--pinar-inspired button.rounded-xl,
+.app-shell--pinar-inspired button.rounded-2xl { border-radius: 999px; }
+.app-shell--pinar-inspired :is(input, select, textarea) { border-color: var(--border-default); }
+.app-shell--pinar-inspired .desktop-sidebar { background: #FFFFFF; }
+.app-shell--pinar-inspired :is(main, .seller-main-content) { background: var(--bg-page); }
+
+.dark .app-shell--pinar-inspired {
+  --brand-action: #496192;
+  --brand-action-hover: #3E527D;
+  --bg-page: #10122A;
+  --bg-card: #191B33;
+  --bg-card-hover: #22243D;
+  --bg-elevated: #22243D;
+  --bg-muted: #292B43;
+  --bg-input: #10122A;
+  --bg-sidebar: #0B0D20;
+  --bg-sidebar-hover: #191B33;
+  --bg-sidebar-active: rgba(114, 155, 221, 0.22);
+  --border-default: #34364D;
+  --border-muted: #292B43;
+  --border-strong: #494B61;
+  --text-primary: #F4F4F4;
+  --text-secondary: #D1D2DB;
+  --text-muted: #C1C3CC;
+  --text-disabled: #6B6D7E;
+  --text-on-sidebar: #F4F4F4;
+  --text-link: #8DADE4;
+  --focus-ring: #8DADE4;
+  --shadow-card: 0 0 0 1px var(--border-default);
 }
 
 /* ═══════════════════════════════════════════════════════

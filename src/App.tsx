@@ -483,7 +483,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
   );
 
   return (
-    <div className={cn('app-shell h-screen h-[100dvh] flex overflow-hidden font-sans', vistaVendedorMovil && 'app-shell--seller')} style={{ color: 'var(--text-primary)', background: 'var(--bg-page)' }}>
+    <div className={cn('app-shell app-shell--pinar-inspired h-screen h-[100dvh] flex overflow-hidden font-sans', vistaVendedorMovil && 'app-shell--seller')} style={{ color: 'var(--text-primary)', background: 'var(--bg-page)' }}>
       {/* Desktop Sidebar */}
       <aside className="desktop-sidebar hidden lg:flex flex-col w-64 z-10 shrink-0" style={{ background: 'var(--bg-sidebar)', borderRight: '1px solid var(--border-default)' }}>
         {renderSidebarContent()}
