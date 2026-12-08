@@ -318,61 +318,74 @@ export default function FinanzasResumen({ currentUser, onNavigate }: { currentUs
 
   const avisos = [...avisosDe(resumen), ...avisosOperativosDe(alertasOperacion)]
     .sort((a, b) => (b.monto ?? -1) - (a.monto ?? -1));
-  const accionPrioritaria = accionParaAviso(avisos[0]);
   const vencido = resumen.aging.d1_30 + resumen.aging.d31_60 + resumen.aging.d60;
   const enRiesgo = resumen.aging.d31_60 + resumen.aging.d60;
   const hayActividadFinanciera = resumen.ingresosFacturados !== 0 || resumen.ingresosCobrados !== 0 || resumen.gastos !== 0 || resumen.cuentasPorCobrar !== 0 || resumen.documentosEmitidos > 0 || (resumen.conciliacionCaja?.cierres ?? 0) > 0;
   const rolesUsuario = currentUser.roles?.length ? currentUser.roles : [currentUser.role];
   const puedeRegistrar = rolesUsuario.includes('Admin');
   const navegar = (tab: string) => onNavigate?.(tab);
+  const primerNombre = currentUser.name.trim().split(/\s+/)[0] || 'equipo';
+  const hora = new Date().getHours();
+  const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
+  const fechaHoy = new Intl.DateTimeFormat('es-CR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
   return (
-    <div className="space-y-6" data-testid="finanzas-resumen">
-      <div>
-        <h2 className="text-2xl font-bold text-neutral-900 dark:text-white">Resumen financiero</h2>
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {resumen.periodo.desde} a {resumen.periodo.hasta} · Aquí puedes revisar ventas, cobros y gastos.
-        </p>
-      </div>
+    <div className="pinar-dashboard space-y-7" data-testid="finanzas-resumen">
+      <header className="pinar-dashboard-greeting">
+        <div>
+          <p className="pinar-dashboard-date">{fechaHoy}</p>
+          <h1>{saludo}, {primerNombre}</h1>
+          <p className="pinar-dashboard-subtitle">{avisos.length ? `${avisos.length} asuntos requieren tu atención` : 'Todo está al día en la operación financiera.'}</p>
+        </div>
+      </header>
 
-      {avisos.length > 0 ? (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/30" data-testid="finanzas-resumen-prioridad">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold text-amber-950 dark:text-amber-100">Hay {avisos.length} asunto(s) para revisar</h3><p className="mt-1 text-sm text-amber-900/80 dark:text-amber-200">Empieza por: {avisos[0]?.titulo}. Abre el detalle para ver qué registros lo explican.</p></div></div>
-            {accionPrioritaria && <button type="button" onClick={() => navegar(accionPrioritaria.tab)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2 text-sm font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-800 dark:bg-neutral-900 dark:text-amber-100">{accionPrioritaria.texto} <ArrowRight className="h-4 w-4" /></button>}
+      <div className="pinar-dashboard-overview">
+        <section className="pinar-attention-panel" data-testid="finanzas-resumen-prioridad">
+          <div className="pinar-panel-title">
+            <div><h2>Requiere atención</h2><p>Asuntos importantes para revisar</p></div>
+            <span className="pinar-count-badge">{avisos.length}</span>
           </div>
-        </section>
-      ) : null}
-
-      {!hayActividadFinanciera && (
-        <section className="rounded-2xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/30" data-testid="finanzas-sin-actividad">
-          <div className="flex items-start gap-3">
-              <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-blue-700 dark:text-blue-300" />
-              <div>
-                <h3 className="font-bold text-blue-950 dark:text-blue-100">Aún no hay movimientos financieros en este periodo</h3>
-                <p className="mt-1 text-sm text-blue-900/80 dark:text-blue-200">Registra o consulta una actividad para empezar. Un periodo sin movimientos no significa que esté conciliado.</p>
-              </div>
-          </div>
-          {puedeRegistrar && <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Acciones financieras">
-            <button type="button" onClick={() => navegar('documentos')} className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-blue-200 bg-white px-4 py-3 text-left text-sm font-bold text-blue-950 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-blue-800 dark:bg-neutral-900 dark:text-blue-100 dark:hover:bg-blue-950/40">
-              <span className="flex items-center gap-2"><FileText className="h-4 w-4" />Facturas y documentos</span><ArrowRight className="h-4 w-4 shrink-0" />
-            </button>
-            <button type="button" onClick={() => navegar('gastos-ruta')} className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-blue-200 bg-white px-4 py-3 text-left text-sm font-bold text-blue-950 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-blue-800 dark:bg-neutral-900 dark:text-blue-100 dark:hover:bg-blue-950/40">
-              <span className="flex items-center gap-2"><TrendingDown className="h-4 w-4" />Gastos de ruta</span><ArrowRight className="h-4 w-4 shrink-0" />
-            </button>
-            <button type="button" onClick={() => navegar('cobranza')} className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-blue-200 bg-white px-4 py-3 text-left text-sm font-bold text-blue-950 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-blue-800 dark:bg-neutral-900 dark:text-blue-100 dark:hover:bg-blue-950/40">
-              <span className="flex items-center gap-2"><Wallet className="h-4 w-4" />Cobros y saldos</span><ArrowRight className="h-4 w-4 shrink-0" />
-            </button>
+          {avisos.length ? (
+            <ul className="pinar-attention-list" aria-label="Asuntos que requieren atención">
+              {avisos.slice(0, 7).map(a => {
+                const accion = accionParaAviso(a);
+                return <li key={a.id}>
+                  <span className={`pinar-attention-dot ${ESTILO_NIVEL[a.nivel].punto}`} aria-hidden="true" />
+                  <div className="pinar-attention-copy"><strong>{a.titulo}</strong><span>{a.detalle}</span></div>
+                  {a.monto !== null && <span className="pinar-attention-amount">{fmtCRC(a.monto)}</span>}
+                  {accion && <button type="button" className="pinar-row-action" aria-label={accion.texto} onClick={() => navegar(accion.tab)}><ArrowRight className="h-4 w-4" /></button>}
+                </li>;
+              })}
+            </ul>
+          ) : (
+            <div className="pinar-attention-empty" data-testid={hayActividadFinanciera ? 'finanzas-todo-al-dia' : 'finanzas-sin-actividad'}>
+              {hayActividadFinanciera ? <CheckCircle2 className="h-5 w-5" /> : <ClipboardList className="h-5 w-5" />}
+              <div><strong>{hayActividadFinanciera ? 'No hay asuntos pendientes detectados' : 'Aún no hay movimientos en este periodo'}</strong><span>{hayActividadFinanciera ? 'Revisa los indicadores y la conciliación antes de cerrar el periodo.' : 'Registra o consulta una actividad para empezar.'}</span></div>
+            </div>
+          )}
+          {!hayActividadFinanciera && puedeRegistrar && <div className="pinar-quick-links" aria-label="Acciones financieras">
+            <button type="button" onClick={() => navegar('documentos')}><FileText className="h-4 w-4" />Facturas</button>
+            <button type="button" onClick={() => navegar('gastos-ruta')}><TrendingDown className="h-4 w-4" />Gastos</button>
+            <button type="button" onClick={() => navegar('cobranza')}><Wallet className="h-4 w-4" />Cobros</button>
           </div>}
         </section>
-      )}
 
-      {avisos.length === 0 && hayActividadFinanciera && (
-        <section className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30" data-testid="finanzas-todo-al-dia">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
-          <div><h3 className="font-bold text-emerald-950 dark:text-emerald-100">No hay asuntos pendientes detectados</h3><p className="mt-1 text-sm text-emerald-900/80 dark:text-emerald-200">Revisa los indicadores y la conciliación antes de dar el periodo por cerrado.</p></div>
-        </section>
-      )}
+        <aside className="pinar-dashboard-aside">
+          <section className="pinar-aside-card pinar-cash-card">
+            <p className="pinar-aside-label">Dinero recibido</p>
+            <strong>{fmtCRC(resumen.ingresosCobrados)}</strong>
+            <span>En el periodo · {resumen.periodo.desde} a {resumen.periodo.hasta}</span>
+          </section>
+          <section className="pinar-aside-card pinar-receivable-card">
+            <p className="pinar-aside-label">Pendiente de cobro</p>
+            <strong>{fmtCRC(resumen.cuentasPorCobrar)}</strong>
+            <span>{fmtCRC(vencido)} vencido · {fmtCRC(enRiesgo)} en riesgo</span>
+          </section>
+        </aside>
+      </div>
+
+      <section className="pinar-period-section" aria-labelledby="pinar-period-title">
+        <div className="pinar-period-heading"><div><h2 id="pinar-period-title">Resumen financiero</h2><p>{resumen.periodo.desde} a {resumen.periodo.hasta} · Ingresos, cobros y gastos.</p></div></div>
 
       {/* 1. Las cinco tarjetas */}
       {hayActividadFinanciera && <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4" data-testid="finanzas-tarjetas">
@@ -417,6 +430,7 @@ export default function FinanzasResumen({ currentUser, onNavigate }: { currentUs
           onClick={() => navegar('cobranza')}
         />
       </div>}
+      </section>
 
       {/* 2. La banda del ciclo del dinero */}
       <details className="bg-white dark:bg-neutral-800 rounded-2xl border border-neutral-200 dark:border-neutral-700 shadow-sm group">
@@ -467,7 +481,7 @@ export default function FinanzasResumen({ currentUser, onNavigate }: { currentUs
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* 3. Requiere atención */}
-        <details className="group xl:col-span-2 bg-white dark:bg-neutral-800 rounded-2xl border border-neutral-200 dark:border-neutral-700 shadow-sm" data-testid="finanzas-requiere-atencion" open={avisos.length > 0}>
+        <details className="group xl:col-span-2 bg-white dark:bg-neutral-800 rounded-2xl border border-neutral-200 dark:border-neutral-700 shadow-sm" data-testid="finanzas-requiere-atencion">
           <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 p-4 [&::-webkit-details-marker]:hidden">
             <h3 className="font-bold text-neutral-900 dark:text-white flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-500" />

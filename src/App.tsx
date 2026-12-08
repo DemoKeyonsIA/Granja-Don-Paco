@@ -386,7 +386,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
 
   const renderSidebarContent = (isMobile = false) => (
     <>
-      <div className="pt-8 pb-6 px-6 shrink-0" style={{ background: 'var(--bg-sidebar)' }}>
+      <div className="pinar-sidebar-brand pt-8 pb-6 px-6 shrink-0" style={{ background: 'var(--bg-sidebar)' }}>
         {isMobile && (
           <button 
             onClick={() => setIsMenuOpen(false)}
@@ -395,15 +395,19 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
             <X className="w-5 h-5" style={{ color: 'var(--text-secondary)' }} />
           </button>
         )}
-        <div className="flex justify-center mb-2">
+        <div className="pinar-brand-identity">
           <img
             src="/granja-don-paco-logo.png"
             alt="Granja Don Paco — Siempre frescos"
             width={447}
             height={447}
             draggable={false}
-            className="h-[96px] w-[168px] max-w-full rounded-lg border border-neutral-200/70 bg-white object-cover object-center shadow-sm"
+            className="h-14 w-14 shrink-0 rounded-xl border border-neutral-200/70 bg-white object-cover object-center shadow-sm"
           />
+          <div className="min-w-0">
+            <p className="pinar-brand-name">Granja Don Paco</p>
+            <p className="pinar-brand-subtitle">Operación avícola</p>
+          </div>
         </div>
       </div>
 
@@ -429,13 +433,13 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
                 }
                 if (isMobile) setIsMenuOpen(false);
               }}
-              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg transition-all duration-150 text-[13px] font-semibold"
+              className="pinar-nav-item w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg transition-all duration-150 text-[13px] font-semibold"
               style={{
-                background: isActive ? 'var(--brand-action)' : 'transparent',
-                color: isActive ? 'var(--text-nav-active)' : 'var(--text-secondary)',
+                background: isActive ? 'var(--pinar-nav-active, var(--brand-action))' : 'transparent',
+                color: isActive ? 'var(--pinar-nav-active-text, var(--text-nav-active))' : 'var(--text-secondary)',
               }}
             >
-              <Icon className="w-[18px] h-[18px]" style={{ color: isActive ? 'var(--text-nav-active)' : 'var(--text-muted)' }} />
+              <Icon className="w-[18px] h-[18px]" style={{ color: isActive ? 'var(--pinar-nav-active-text, var(--text-nav-active))' : 'var(--text-muted)' }} />
               <span>{labelDeModulo(item.id, userRoles)}</span>
             </button>
           );
@@ -448,13 +452,13 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
               navegarComoComercial('facturas');
               if (isMobile) setIsMenuOpen(false);
             }}
-            className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg transition-all duration-150 text-[13px] font-semibold"
+            className="pinar-nav-item w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg transition-all duration-150 text-[13px] font-semibold"
             style={{
-              background: activeTab === 'operaciones' && subTab === 'facturar-movil' ? 'var(--brand-action)' : 'transparent',
-              color: activeTab === 'operaciones' && subTab === 'facturar-movil' ? 'var(--text-nav-active)' : 'var(--text-secondary)',
+              background: activeTab === 'operaciones' && subTab === 'facturar-movil' ? 'var(--pinar-nav-active, var(--brand-action))' : 'transparent',
+              color: activeTab === 'operaciones' && subTab === 'facturar-movil' ? 'var(--pinar-nav-active-text, var(--text-nav-active))' : 'var(--text-secondary)',
             }}
           >
-            <FileText className="w-[18px] h-[18px]" style={{ color: activeTab === 'operaciones' && subTab === 'facturar-movil' ? 'var(--text-nav-active)' : 'var(--text-muted)' }} />
+            <FileText className="w-[18px] h-[18px]" style={{ color: activeTab === 'operaciones' && subTab === 'facturar-movil' ? 'var(--pinar-nav-active-text, var(--text-nav-active))' : 'var(--text-muted)' }} />
             <span>Facturas</span>
           </button>
         )}
@@ -483,7 +487,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
   );
 
   return (
-    <div className={cn('app-shell app-shell--pinar-inspired h-screen h-[100dvh] flex overflow-hidden font-sans', vistaVendedorMovil && 'app-shell--seller')} style={{ color: 'var(--text-primary)', background: 'var(--bg-page)' }}>
+    <div className={cn('app-shell app-shell--pinar-inspired h-screen h-[100dvh] flex overflow-hidden font-sans', vistaVendedorMovil && 'app-shell--seller')} style={{ color: 'var(--text-primary)' }}>
       {/* Desktop Sidebar */}
       <aside className="desktop-sidebar hidden lg:flex flex-col w-64 z-10 shrink-0" style={{ background: 'var(--bg-sidebar)', borderRight: '1px solid var(--border-default)' }}>
         {renderSidebarContent()}
@@ -503,7 +507,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
       <div className="flex-1 flex flex-col min-w-0 relative">
         
         {/* Top Bar (Desktop & Mobile) */}
-        <div className="backdrop-blur-sm px-4 py-3 flex items-center justify-between shrink-0 z-20" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border-default)' }}>
+        <div className="pinar-topbar backdrop-blur-sm px-4 py-3 flex items-center justify-between shrink-0 z-20" style={{ background: 'var(--bg-card)', borderBottom: '1px solid var(--border-default)' }}>
           <div className="flex items-center space-x-3">
             <button
               aria-label="Abrir navegación"
@@ -684,7 +688,7 @@ function AppLayout({ currentUser, onLogout }: { currentUser: User, onLogout: () 
           </>
         )}
 
-        <main className={cn('flex-1 overflow-y-auto w-full p-4 lg:p-6 pb-24 lg:pb-6', vistaVendedorMovil && 'seller-main-content')} style={{ background: 'var(--bg-page)' }}>
+        <main className={cn('pinar-main-content flex-1 overflow-y-auto w-full p-4 lg:p-6 pb-24 lg:pb-6', vistaVendedorMovil && 'seller-main-content')}>
           {(() => {
             const crumbs = breadcrumbDe(activeTab as ModuleId, subTab, userRoles);
             if (!crumbs) return null;
