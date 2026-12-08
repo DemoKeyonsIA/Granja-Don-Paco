@@ -192,11 +192,7 @@ function LoginFace({ mood }: { mood: 'idle' | 'email' | 'password' | 'checking' 
     <div className={`pinar-login-face is-${mood}`} aria-hidden="true">
       <span className="pinar-login-eye pinar-login-eye--left"><i /></span>
       <span className="pinar-login-eye pinar-login-eye--right"><i /></span>
-      <span className="pinar-login-brow pinar-login-brow--left" />
-      <span className="pinar-login-brow pinar-login-brow--right" />
       <span className="pinar-login-mouth" />
-      <span className="pinar-login-hand pinar-login-hand--left" />
-      <span className="pinar-login-hand pinar-login-hand--right" />
     </div>
   );
 }

@@ -1288,51 +1288,35 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
 .pinar-auth-logo { width: 42px; height: 42px; border: 1px solid #C9D7EC; object-fit: contain; background: #F4F4F5; }
 .pinar-auth-brand p { color: #171A2D; font-size: 16px; line-height: 1.25; font-weight: 500; }
 .pinar-auth-brand span { color: #626B80; font-size: 12px; line-height: 1.3; }
-.pinar-auth-stage { position: relative; isolation: isolate; display: grid; flex: 1; place-items: center; padding: clamp(24px, 5vw, 64px); overflow: hidden; background: linear-gradient(132deg, #7199D0 0%, #83A7DC 45%, #AFC9EA 100%); }
+.pinar-auth-stage { position: relative; isolation: isolate; display: grid; flex: 1; place-items: center; padding: clamp(24px, 5vw, 64px); overflow: hidden; background: linear-gradient(132deg, #E6EAF1 0%, #EEF1F6 52%, #E3E9F2 100%); }
 .pinar-auth-stage::before,
 .pinar-auth-stage::after { position: absolute; z-index: -1; inset: 0; pointer-events: none; content: ""; }
-.pinar-auth-stage::before { background: radial-gradient(ellipse at 16% 13%, rgba(255,255,255,.27), transparent 35%), radial-gradient(ellipse at 84% 84%, rgba(222,234,250,.48), transparent 38%), radial-gradient(ellipse at 69% 18%, rgba(62,100,159,.12), transparent 32%); }
-.pinar-auth-stage::after { opacity: .12; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.22'/%3E%3C/svg%3E"); background-size: 190px 190px; mix-blend-mode: soft-light; }
+.pinar-auth-stage::before { background: radial-gradient(ellipse at 16% 13%, rgba(255,255,255,.24), transparent 35%), radial-gradient(ellipse at 84% 84%, rgba(211,222,239,.22), transparent 38%); }
+.pinar-auth-stage::after { opacity: .035; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.22'/%3E%3C/svg%3E"); background-size: 190px 190px; mix-blend-mode: soft-light; }
 .pinar-auth-stage > * { position: relative; z-index: 1; }
 .pinar-login-card { width: min(900px, 100%); min-height: min(780px, calc(100vh - 140px)); display: flex; align-items: center; justify-content: center; border: 0 !important; border-radius: 0 !important; background: #F4F4F5 !important; box-shadow: none !important; }
 .pinar-login-content { width: min(680px, 100%); display: flex; flex-direction: column; justify-content: center; padding: clamp(34px, 5vw, 72px) !important; }
 .pinar-login-heading { margin: 0 auto 32px; text-align: center; }
-.pinar-login-face { position: relative; display: block; width: 90px; height: 90px; margin: 0 auto 24px; overflow: hidden; border-radius: 50%; background: #729BDD; color: #F4F4F5; box-shadow: 0 12px 28px rgba(45, 75, 125, .16); transition: background-color .24s ease, transform .24s ease, box-shadow .24s ease; }
+.pinar-login-face { position: relative; display: block; width: 90px; height: 90px; margin: 0 auto 24px; overflow: hidden; border-radius: 50%; background: #729BDD; color: #F4F4F5; box-shadow: 0 8px 20px rgba(45, 75, 125, .10); transition: transform .2s ease, box-shadow .2s ease; }
 .pinar-login-eye { position: absolute; top: 34px; width: 12px; height: 20px; overflow: hidden; border-radius: 50%; background: #F4F4F5; animation: pinar-face-blink 5.2s infinite; transition: height .2s ease, transform .2s ease; }
 .pinar-login-eye--left { left: 28px; }
 .pinar-login-eye--right { right: 28px; }
 .pinar-login-eye i { position: absolute; left: 4px; top: 7px; width: 4px; height: 6px; border-radius: 50%; background: #111326; transition: transform .18s ease; }
-.pinar-login-brow { position: absolute; z-index: 1; top: 26px; width: 16px; height: 3px; border-radius: 99px; opacity: 0; background: #F4F4F5; transition: opacity .18s ease, transform .18s ease; }
-.pinar-login-brow--left { left: 25px; }
-.pinar-login-brow--right { right: 25px; }
-.pinar-login-mouth { position: absolute; left: 50%; bottom: 23px; width: 20px; height: 9px; border-bottom: 2px solid rgba(244,245,250,.9); border-radius: 0 0 18px 18px; opacity: 0; transform: translateX(-50%) scale(.65); transition: opacity .2s ease, transform .2s ease; }
-.pinar-login-hand { position: absolute; z-index: 2; top: 58px; width: 25px; height: 20px; border: 3px solid #F4F4F5; border-bottom: 0; border-radius: 15px 15px 5px 5px; opacity: 0; transform: translateY(14px); transition: opacity .16s ease, transform .2s ease; }
-.pinar-login-hand--left { left: 17px; rotate: -12deg; }
-.pinar-login-hand--right { right: 17px; rotate: 12deg; }
-.pinar-login-face.is-idle .pinar-login-mouth,
-.pinar-login-face.is-email .pinar-login-mouth,
-.pinar-login-face.is-success .pinar-login-mouth { opacity: 1; transform: translateX(-50%) scale(1); }
+.pinar-login-mouth { position: absolute; left: 50%; bottom: 23px; width: 22px; height: 9px; border-bottom: 2px solid rgba(244,245,250,.84); border-radius: 0 0 18px 18px; transform: translateX(-50%); transition: width .18s ease, height .18s ease, transform .18s ease; }
 .pinar-login-face.is-email .pinar-login-eye i { transform: translateX(-2px); }
-.pinar-login-face.is-password .pinar-login-eye { height: 3px; top: 42px; animation: none; }
-.pinar-login-face.is-password .pinar-login-eye i { display: none; }
-.pinar-login-face.is-password .pinar-login-hand { opacity: 1; transform: translateY(0); }
-.pinar-login-face.is-checking { animation: pinar-face-think .7s ease-in-out infinite alternate; }
-.pinar-login-face.is-checking .pinar-login-eye { transform: scaleY(.78); animation-duration: 2.3s; }
-.pinar-login-face.is-checking .pinar-login-mouth { opacity: .8; border-radius: 50%; border: 2px solid #F4F4F5; border-top-color: transparent; transform: translateX(-50%) rotate(-35deg); }
-.pinar-login-face.is-success { background: #5E9F89; animation: pinar-face-success .48s cubic-bezier(.2,.8,.2,1) both; }
-.pinar-login-face.is-success .pinar-login-eye { height: 10px; top: 39px; }
-.pinar-login-face.is-success .pinar-login-mouth { bottom: 20px; width: 27px; height: 13px; border-width: 3px; }
-.pinar-login-face.is-error { background: #D98783; animation: pinar-face-error .38s ease both; }
-.pinar-login-face.is-error .pinar-login-brow { opacity: 1; }
-.pinar-login-face.is-error .pinar-login-brow--left { transform: translateY(3px) rotate(18deg); }
-.pinar-login-face.is-error .pinar-login-brow--right { transform: translateY(3px) rotate(-18deg); }
-.pinar-login-face.is-error .pinar-login-mouth { bottom: 20px; width: 21px; height: 10px; border: 0; border-top: 3px solid #F4F4F5; border-radius: 50%; opacity: 1; transform: translateX(-50%) scale(1); }
+.pinar-login-face.is-password .pinar-login-eye i { transform: translateY(2px); }
+.pinar-login-face.is-checking .pinar-login-eye { animation-duration: 2.8s; }
+.pinar-login-face.is-success { animation: pinar-face-success .32s ease-out both; }
+.pinar-login-face.is-success .pinar-login-eye { height: 15px; top: 37px; }
+.pinar-login-face.is-success .pinar-login-mouth { width: 24px; height: 10px; }
+.pinar-login-face.is-error { animation: pinar-face-error .22s ease-out both; }
+.pinar-login-face.is-error .pinar-login-eye i { transform: translateY(2px); }
+.pinar-login-face.is-error .pinar-login-mouth { bottom: 19px; height: 8px; border-bottom: 0; border-top: 2px solid rgba(244,245,250,.84); border-radius: 18px 18px 0 0; }
 .pinar-auth-footer { display: flex; width: min(560px, 100%); justify-content: center; margin: 22px auto 0; color: #737D91; font-size: 12px; letter-spacing: .015em; }
 .pinar-auth-footer strong { color: #414B65; font-weight: 650; }
 @keyframes pinar-face-blink { 0%, 45%, 49%, 100% { transform: scaleY(1); } 47% { transform: scaleY(.12); } }
-@keyframes pinar-face-think { from { translate: 0 0; } to { translate: 0 -3px; } }
-@keyframes pinar-face-success { 0% { scale: .88; rotate: -8deg; } 55% { scale: 1.12; rotate: 4deg; } 100% { scale: 1; rotate: 0; } }
-@keyframes pinar-face-error { 0%, 100% { translate: 0 0; } 25% { translate: -6px 0; rotate: -5deg; } 50% { translate: 6px 0; rotate: 5deg; } 75% { translate: -3px 0; rotate: -2deg; } }
+@keyframes pinar-face-success { 0% { scale: .98; } 65% { scale: 1.025; } 100% { scale: 1; } }
+@keyframes pinar-face-error { 0%, 100% { rotate: 0; } 50% { rotate: -2deg; } }
 .pinar-login-heading h1 { margin-top: 0; color: #111326; font-size: clamp(32px, 4.2vw, 48px); font-weight: 400; letter-spacing: -.06em; line-height: 1.1; }
 .pinar-login-heading > p { margin-top: 12px; color: #596176; font-size: 16px; }
 .pinar-login-form { gap: 23px !important; width: min(560px, 100%); margin-inline: auto; }
@@ -1395,14 +1379,9 @@ svg[style*="color: var(--brand-primary)"] { color: var(--text-link) !important; 
   .pinar-login-eye--left { left: 22px; }
   .pinar-login-eye--right { right: 22px; }
   .pinar-login-eye i { left: 3px; top: 5px; }
-  .pinar-login-brow { top: 20px; width: 14px; }
-  .pinar-login-brow--left { left: 18px; }
-  .pinar-login-brow--right { right: 18px; }
   .pinar-login-mouth { bottom: 17px; }
-  .pinar-login-hand { top: 46px; width: 21px; height: 17px; }
-  .pinar-login-hand--left { left: 12px; }
-  .pinar-login-hand--right { right: 12px; }
-  .pinar-login-face.is-password .pinar-login-eye { top: 34px; }
+  .pinar-login-face.is-success .pinar-login-eye { top: 31px; }
+  .pinar-login-face.is-error .pinar-login-mouth { bottom: 15px; }
   .pinar-auth-footer { margin-top: 18px; font-size: 11px; }
   .pinar-login-heading h1 { font-size: 32px; }
   .pinar-login-heading > p { font-size: 14px; }
