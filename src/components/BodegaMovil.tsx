@@ -868,15 +868,24 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
         <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>Las rutas cerradas por el vendedor aparecerán aquí para contar la devolución.</p>
       </div>
     );
-    return <div className="space-y-3">
+    return <div className="space-y-2">
       {reconteosRutaPendientes.map(item => {
         const lineas = item.datos?.ultimoConteo?.lineas || [];
         const solicitadoPorAdministracion = item.estado === 'RecuentoRequerido';
-        return <article key={`reconteo-${item.id}`} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--status-warning)' }}>
-          <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Verificación de conteo · Guía {item.datos.guiaId || item.referenciaId}</p>
-          <h3 className="mt-1 font-extrabold" style={{ color: 'var(--text-primary)' }}>{solicitadoPorAdministracion ? 'Administración solicita otro conteo' : 'Reconteo independiente'}</h3>
-          <>
-            <p className="mt-2 text-sm" style={{ color: 'var(--text-secondary)' }}>Una persona distinta debe volver a contar. No se muestran las cantidades anteriores para mantener la verificación independiente.</p>
+        const guia = item.datos.guiaId || item.referenciaId;
+        return <details key={`reconteo-${item.id}`} name="bodega-devoluciones" className="rounded-2xl px-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+          <summary className="flex min-h-20 cursor-pointer list-none items-center gap-3 py-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-warning-soft)' }}><RotateCcw className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} /></div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{solicitadoPorAdministracion ? 'Reconteo solicitado' : 'Verificación de conteo'}</p>
+              <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-secondary)' }}>Guía {guia} · {lineas.length} producto{lineas.length === 1 ? '' : 's'}</p>
+            </div>
+            <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Recontar</span>
+            <ChevronRight className="bodega-detalle-flecha h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+          </summary>
+          <div className="border-t pb-4 pt-3" style={{ borderColor: 'var(--border-default)' }}>
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Una persona distinta debe volver a contar. No se muestran las cantidades anteriores para mantener la verificación independiente.</p>
+            {item.motivoRechazo && <p className="mt-2 rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Motivo: {item.motivoRechazo}</p>}
             <div className="mt-3 space-y-3">{lineas.map(linea => <label key={linea.producto} className="block rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
               <span className="mb-2 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{linea.producto} · {linea.unidad}</span>
               <input type="number" min="0" step={linea.unidad === 'kg' ? '0.01' : '1'} inputMode={linea.unidad === 'kg' ? 'decimal' : 'numeric'}
@@ -893,90 +902,86 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
               className="mt-4 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
               {procesandoCierreRuta === item.id ? <SpinnerConTexto>Guardando reconteo…</SpinnerConTexto> : 'Guardar reconteo'}
             </button>
-          </>
-        </article>;
-      })}
-      {cierresRutaPendientes.map(cierre => <article key={`cierre-${cierre.guiaId}`} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Recepción de ruta · {cierre.consecutivo}</p>
-            <h3 className="mt-1 font-extrabold" style={{ color: 'var(--text-primary)' }}>{cierre.rutaNombre}</h3>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{cierre.camionNombre}</p>
           </div>
-          <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Por contar</span>
-        </div>
-        <div className="mt-4 rounded-xl px-3 py-2 text-sm" style={{ background: 'var(--status-info-soft)', color: 'var(--text-primary)' }}>
-          Cuenta lo que llegó físicamente. El reporte del vendedor se compara después de guardar tu conteo.
-        </div>
-        <div className="mt-3 space-y-3">
-          {cierre.productos.map(item => {
-            const valor = conteosCierreRuta[cierre.guiaId]?.[item.producto] ?? '';
-            return <div key={item.producto} className="rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-              <label htmlFor={`cierre-${cierre.guiaId}-${item.producto}`} className="mb-2 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{item.producto} · {item.unidad}</label>
-              <input id={`cierre-${cierre.guiaId}-${item.producto}`} type="number" min="0" step={item.unidad === 'kg' ? '0.01' : '1'} inputMode={item.unidad === 'kg' ? 'decimal' : 'numeric'} value={valor}
-                onChange={event => setConteosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
-                placeholder={`Cantidad recibida (${item.unidad})`} className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none"
-                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-              <input type="text" value={motivosCierreRuta[cierre.guiaId]?.[item.producto] || ''}
-                onChange={event => setMotivosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
-                placeholder="Observación (opcional)" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
-                style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }} />
-            </div>;
-          })}
-        </div>
-        <button type="button" disabled={Boolean(procesandoCierreRuta)} onClick={() => void recibirCierreRuta(cierre)}
-          className="mt-4 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
-          {procesandoCierreRuta === cierre.guiaId ? <SpinnerConTexto>Guardando conteo…</SpinnerConTexto> : 'Guardar conteo y recibir en Bodega'}
-        </button>
-      </article>)}
-      {retornosPendientes.map(retorno => {
-      const unidad = retorno.unidad || 'kg';
-      const aceptado = Number(retorno.cantidadAceptada) || 0;
-      const valor = cantidadRetorno[retorno.id] ?? '';
-      const cantidad = Number(valor);
-      const invalida = !Number.isFinite(cantidad) || cantidad <= 0 || (unidad !== 'kg' && !Number.isInteger(cantidad));
-      const fecha = fechaHora(retorno.fecha || retorno.guiaFecha || '');
-      const tipoRetorno = retorno.tipo === 'sobrante' ? 'Sobrante de ruta'
-        : retorno.tipo === 'completo' ? 'Devolución completa'
-          : retorno.tipo === 'parcial' ? 'Devolución parcial' : 'Devolución de ruta';
-      return <article key={retorno.id} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-        <div className="flex items-start gap-3">
+        </details>;
+      })}
+      {cierresRutaPendientes.map(cierre => <details key={`cierre-${cierre.guiaId}`} name="bodega-devoluciones" className="rounded-2xl px-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <summary className="flex min-h-20 cursor-pointer list-none items-center gap-3 py-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><RotateCcw className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} /></div>
           <div className="min-w-0 flex-1">
-            <h3 className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{retorno.producto}</h3>
-            <p className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>{tipoRetorno}</p>
-            <dl className="mt-2 grid grid-cols-2 gap-2">
-              <div className="min-w-0 rounded-lg px-2.5 py-2" style={{ background: 'var(--bg-muted)' }}>
-                <dt className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Ruta</dt>
-                <dd className="mt-0.5 break-words text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{retorno.rutaNombre || 'Ruta sin identificar'}</dd>
-              </div>
-              <div className="min-w-0 rounded-lg px-2.5 py-2" style={{ background: 'var(--bg-muted)' }}>
-                <dt className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Camión</dt>
-                <dd className="mt-0.5 break-words text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{retorno.camionNombre || 'Camión sin identificar'}</dd>
-              </div>
-            </dl>
-            <p className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>{retorno.guiaConsecutivo ? `Guía ${retorno.guiaConsecutivo} · ` : ''}{fecha.fecha}{retorno.responsable ? ` · ${retorno.responsable}` : ''}</p>
+            <p className="truncate text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{cierre.rutaNombre}</p>
+            <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-secondary)' }}>{cierre.camionNombre}</p>
+            <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-muted)' }}>{cierre.consecutivo} · {cierre.productos.length} producto{cierre.productos.length === 1 ? '' : 's'}</p>
           </div>
-          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: retorno.estado === 'RechazadoBodega' ? 'var(--status-warning-soft)' : 'var(--status-info-soft)', color: 'var(--text-primary)' }}>{retorno.estado === 'RechazadoBodega' ? 'Recontar' : 'Pendiente'}</span>
+          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Por contar</span>
+          <ChevronRight className="bodega-detalle-flecha h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+        </summary>
+        <div className="border-t pb-4 pt-3" style={{ borderColor: 'var(--border-default)' }}>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Cuenta lo que llegó físicamente. El reporte del vendedor se compara después de guardar tu conteo.</p>
+          <div className="mt-3 space-y-3">
+            {cierre.productos.map(item => {
+              const valor = conteosCierreRuta[cierre.guiaId]?.[item.producto] ?? '';
+              return <div key={item.producto} className="rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+                <label htmlFor={`cierre-${cierre.guiaId}-${item.producto}`} className="mb-2 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{item.producto} · {item.unidad}</label>
+                <input id={`cierre-${cierre.guiaId}-${item.producto}`} type="number" min="0" step={item.unidad === 'kg' ? '0.01' : '1'} inputMode={item.unidad === 'kg' ? 'decimal' : 'numeric'} value={valor}
+                  onChange={event => setConteosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
+                  placeholder={`Cantidad recibida (${item.unidad})`} className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none"
+                  style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
+                <input type="text" value={motivosCierreRuta[cierre.guiaId]?.[item.producto] || ''}
+                  onChange={event => setMotivosCierreRuta(prev => ({ ...prev, [cierre.guiaId]: { ...prev[cierre.guiaId], [item.producto]: event.target.value } }))}
+                  placeholder="Observación (opcional)" className="mt-2 min-h-10 w-full rounded-lg px-3 text-xs outline-none"
+                  style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }} />
+              </div>;
+            })}
+          </div>
+          <button type="button" disabled={Boolean(procesandoCierreRuta)} onClick={() => void recibirCierreRuta(cierre)}
+            className="mt-4 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+            {procesandoCierreRuta === cierre.guiaId ? <SpinnerConTexto>Guardando conteo…</SpinnerConTexto> : 'Guardar conteo y recibir en Bodega'}
+          </button>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-          <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Ya registrado en bodega</p><p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(aceptado, unidad)}</p></div>
-          <p className="self-center text-xs" style={{ color: 'var(--text-secondary)' }}>Cuenta la cantidad física que llega ahora.</p>
-        </div>
-        <label htmlFor={`retorno-${retorno.id}`} className="mb-1 mt-4 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{unidad === 'kg' ? 'Peso recibido ahora (kg)' : `Cantidad recibida ahora (${unidad})`}</label>
-        <input id={`retorno-${retorno.id}`} type="number" inputMode={unidad === 'kg' ? 'decimal' : 'numeric'} min="0" step={unidad === 'kg' ? '0.01' : '1'} value={valor}
-          onChange={event => setCantidadRetorno(prev => ({ ...prev, [retorno.id]: event.target.value }))}
-          className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
-        <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Administración comparará este conteo con el cierre de ruta.</p>
-        <button type="button" disabled={Boolean(procesandoRetorno) || invalida} onClick={() => void resolverRetorno(retorno, 'aceptar')}
-          className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
-          {procesandoRetorno === retorno.id ? <SpinnerConTexto>Guardando…</SpinnerConTexto> : 'Confirmar lo recibido'}
-        </button>
-        <button type="button" disabled={Boolean(procesandoRetorno)} onClick={() => void resolverRetorno(retorno, 'recontar')}
-          className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-bold disabled:opacity-50" style={{ background: 'transparent', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }}>
-          Marcar como no conforme
-        </button>
-      </article>;
+      </details>)}
+      {retornosPendientes.map(retorno => {
+        const unidad = retorno.unidad || 'kg';
+        const aceptado = Number(retorno.cantidadAceptada) || 0;
+        const valor = cantidadRetorno[retorno.id] ?? '';
+        const cantidad = Number(valor);
+        const invalida = !Number.isFinite(cantidad) || cantidad <= 0 || (unidad !== 'kg' && !Number.isInteger(cantidad));
+        const fecha = fechaHora(retorno.fecha || retorno.guiaFecha || '');
+        const tipoRetorno = retorno.tipo === 'sobrante' ? 'Sobrante de ruta'
+          : retorno.tipo === 'completo' ? 'Devolución completa'
+            : retorno.tipo === 'parcial' ? 'Devolución parcial' : 'Devolución de ruta';
+        return <details key={retorno.id} name="bodega-devoluciones" className="rounded-2xl px-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+          <summary className="flex min-h-20 cursor-pointer list-none items-center gap-3 py-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><RotateCcw className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} /></div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{retorno.rutaNombre || 'Ruta sin identificar'}</p>
+              <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-secondary)' }}>{retorno.camionNombre || 'Camión sin identificar'} · {retorno.producto}</p>
+              <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-muted)' }}>{retorno.guiaConsecutivo ? `Guía ${retorno.guiaConsecutivo} · ` : ''}{fecha.fecha} · {tipoRetorno}</p>
+            </div>
+            <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: retorno.estado === 'RechazadoBodega' ? 'var(--status-warning-soft)' : 'var(--status-info-soft)', color: 'var(--text-primary)' }}>{retorno.estado === 'RechazadoBodega' ? 'Recontar' : 'Pendiente'}</span>
+            <ChevronRight className="bodega-detalle-flecha h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+          </summary>
+          <div className="border-t pb-4 pt-3" style={{ borderColor: 'var(--border-default)' }}>
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Cuenta la cantidad física que llega ahora. Administración comparará este conteo con el cierre de ruta.</p>
+            <div className="mt-3 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Ya recibido en Bodega</p>
+              <p className="font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{mostrarCantidad(aceptado, unidad)}</p>
+              {retorno.responsable && <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Recibió: {retorno.responsable}</p>}
+            </div>
+            <label htmlFor={`retorno-${retorno.id}`} className="mb-1 mt-4 block text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{unidad === 'kg' ? 'Peso recibido ahora (kg)' : `Cantidad recibida ahora (${unidad})`}</label>
+            <input id={`retorno-${retorno.id}`} type="number" inputMode={unidad === 'kg' ? 'decimal' : 'numeric'} min="0" step={unidad === 'kg' ? '0.01' : '1'} value={valor}
+              onChange={event => setCantidadRetorno(prev => ({ ...prev, [retorno.id]: event.target.value }))}
+              className="min-h-12 w-full rounded-xl px-3 text-lg font-bold outline-none" style={{ background: 'var(--bg-muted)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
+            <button type="button" disabled={Boolean(procesandoRetorno) || invalida} onClick={() => void resolverRetorno(retorno, 'aceptar')}
+              className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+              {procesandoRetorno === retorno.id ? <SpinnerConTexto>Guardando…</SpinnerConTexto> : 'Confirmar lo recibido'}
+            </button>
+            <button type="button" disabled={Boolean(procesandoRetorno)} onClick={() => void resolverRetorno(retorno, 'recontar')}
+              className="mt-2 min-h-11 w-full rounded-xl px-4 text-sm font-bold disabled:opacity-50" style={{ background: 'transparent', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }}>
+              Marcar como no conforme
+            </button>
+          </div>
+        </details>;
       })}</div>;
   };
 
@@ -1001,50 +1006,46 @@ export default function BodegaMovil({ currentUser }: BodegaMovilProps) {
       const total = Number(orden.totalKg ?? orden.totalCartones ?? orden.detalle.reduce((s, item) => s + Number(item.pesoNeto || 0), 0));
       const tituloOrden = `orden-carga-${orden.id}`;
       const tituloCarga = `productos-carga-${orden.id}`;
-      return <article key={orden.id} aria-labelledby={tituloOrden} className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
-        <div className="flex items-start gap-3">
+      return <details key={orden.id} name="bodega-despachos" aria-labelledby={tituloOrden} className="rounded-2xl px-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
+        <summary className="flex min-h-20 cursor-pointer list-none items-center gap-3 py-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--status-info-soft)' }}><Truck className="h-5 w-5" aria-hidden="true" style={{ color: 'var(--brand-primary)' }} /></div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Orden de carga</p>
-            <h3 id={tituloOrden} className="mt-0.5 break-words text-base font-extrabold" style={{ color: 'var(--text-primary)' }}>{orden.consecutivo}</h3>
+            <h3 id={tituloOrden} className="truncate text-sm font-extrabold" style={{ color: 'var(--text-primary)' }}>{orden.rutaNombre || 'Ruta asignada'}</h3>
+            <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-secondary)' }}>{orden.camionNombre || 'Sin camión asignado'}</p>
+            <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--text-muted)' }}>{orden.consecutivo} · {orden.detalle.length} producto{orden.detalle.length === 1 ? '' : 's'}</p>
           </div>
-          <span className="shrink-0 rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Pendiente</span>
-        </div>
+          <div className="shrink-0 text-right">
+            <span className="rounded-full px-2 py-1 text-xs font-bold" style={{ background: 'var(--status-warning-soft)', color: 'var(--text-primary)' }}>Pendiente</span>
+            <p className="mt-1 text-xs font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)} kg</p>
+          </div>
+          <ChevronRight className="bodega-detalle-flecha h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+        </summary>
 
-        <dl className="mt-3 grid grid-cols-2 gap-2">
-          <div className="min-w-0 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-            <dt className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>Ruta</dt>
-            <dd className="mt-1 break-words text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{orden.rutaNombre || 'Ruta asignada'}</dd>
+        <div className="border-t pb-4 pt-3" style={{ borderColor: 'var(--border-default)' }}>
+          {orden.vendedorNombre && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Vendedor: {orden.vendedorNombre}</p>}
+          <div className="mt-2 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
+            <h4 id={tituloCarga} className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Productos para cargar</h4>
+            <div className="mt-2 space-y-2">
+              {orden.detalle.map(item => <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                <span className="min-w-0" style={{ color: 'var(--text-primary)' }}>{item.producto}</span>
+                <strong className="shrink-0 tabular-nums" style={{ color: 'var(--text-primary)' }}>{Number(item.pesoNeto || 0).toFixed(2)} kg</strong>
+              </div>)}
+            </div>
+            <div className="mt-3 border-t pt-3 flex items-center justify-between" style={{ borderColor: 'var(--border-default)' }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Total para cargar</strong>
+              <strong className="text-lg tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)} kg</strong>
+            </div>
           </div>
-          <div className="min-w-0 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-            <dt className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>Camión</dt>
-            <dd className="mt-1 break-words text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{orden.camionNombre || 'Sin camión asignado'}</dd>
-          </div>
-        </dl>
-        {orden.vendedorNombre && <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Vendedor: {orden.vendedorNombre}</p>}
-
-        <div className="mt-4 rounded-xl p-3" style={{ background: 'var(--bg-muted)' }}>
-          <h4 id={tituloCarga} className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Carga solicitada · {orden.detalle.length} producto{orden.detalle.length === 1 ? '' : 's'}</h4>
-          <div className="mt-2 space-y-2">
-            {orden.detalle.map(item => <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
-              <span className="min-w-0" style={{ color: 'var(--text-primary)' }}>{item.producto}</span>
-              <strong className="shrink-0 tabular-nums" style={{ color: 'var(--text-primary)' }}>{Number(item.pesoNeto || 0).toFixed(2)} kg</strong>
-            </div>)}
-          </div>
-          <div className="mt-3 border-t pt-3 flex items-center justify-between" style={{ borderColor: 'var(--border-default)' }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Total para cargar</strong>
-            <strong className="text-lg tabular-nums" style={{ color: 'var(--text-primary)' }}>{total.toFixed(2)} kg</strong>
-          </div>
+          <label className="mt-3 flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-semibold" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
+            <input type="checkbox" aria-label={`Confirmo que cargué la orden ${orden.consecutivo} en el camión ${orden.camionNombre || ''}`} checked={Boolean(confirmacionesCarga[orden.id])} onChange={event => setConfirmacionesCarga(prev => ({ ...prev, [orden.id]: event.target.checked }))} className="h-6 w-6 shrink-0 accent-[var(--brand-primary)]" />
+            <span className="leading-snug">Confirmo que cargué esta orden en el camión.</span>
+          </label>
+          <button type="button" disabled={confirmandoCargaId !== null || !confirmacionesCarga[orden.id]} onClick={() => void confirmarCargaRuta(orden)}
+            className="mt-3 min-h-12 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
+            {confirmandoCargaId === orden.id ? <SpinnerConTexto>Confirmando carga…</SpinnerConTexto> : confirmacionesCarga[orden.id] ? 'Confirmar despacho' : 'Marca la casilla para confirmar'}
+          </button>
         </div>
-        <label className="mt-4 flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-semibold" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
-          <input type="checkbox" aria-label={`Confirmo que cargué la orden ${orden.consecutivo} en el camión ${orden.camionNombre || ''}`} checked={Boolean(confirmacionesCarga[orden.id])} onChange={event => setConfirmacionesCarga(prev => ({ ...prev, [orden.id]: event.target.checked }))} className="h-6 w-6 shrink-0 accent-[var(--brand-primary)]" />
-          <span className="leading-snug">Confirmo que la orden está cargada en el camión.</span>
-        </label>
-        <button type="button" disabled={confirmandoCargaId !== null || !confirmacionesCarga[orden.id]} onClick={() => void confirmarCargaRuta(orden)}
-          className="mt-3 min-h-14 w-full rounded-xl px-4 font-extrabold disabled:cursor-not-allowed disabled:opacity-50" style={{ background: 'var(--brand-primary)', color: 'var(--text-on-action)' }}>
-          {confirmandoCargaId === orden.id ? <SpinnerConTexto>Confirmando carga…</SpinnerConTexto> : confirmacionesCarga[orden.id] ? 'Confirmar carga en el camión' : 'Marca la casilla para confirmar'}
-        </button>
-      </article>;
+      </details>;
     })}</div>;
   };
 
